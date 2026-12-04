@@ -84,6 +84,21 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** —
 - **Looking back:** —
 
+### D4. Transfer credit comes from the graph shape, not from the LLM
+
+- **When:** day 1
+- **Area:** data, architecture
+- **Context:** "skip what you already know" needs a rule for which known skills shorten which new ones.
+- **Options considered:** ask the LLM per skill; a hand-written similarity table; derive it from `parent_id`.
+- **Choice:** a goal pulls in its ancestors; known level >= 3 is skipped, level 1-2 is short; a solid
+  sibling (same parent) or a solid descendant makes a new skill short. Everything else is full.
+- **Why:** deterministic, testable, works offline and on any skill the graph has. Trade-off: the graph is
+  coarse (Kotlin sits under Android, Jest under JavaScript), so some credits are rough; the LLM tutor
+  explains the transfer but never decides it.
+- **Agent's role:** the agent wrote the rules and tests; I chose graph-only over an LLM decision.
+- **Commits:** —
+- **Looking back:** —
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

@@ -1,0 +1,9 @@
+{
+  "Backend developer (Python)": ["Python", "FastAPI", "PostgreSQL", "REST API", "Docker", "Git", "Linux"],
+  "Frontend developer (React)": ["TypeScript", "React.js", "Next.js", "HTML", "CSS", "Tailwind", "Jest"],
+  "Full-stack developer (Node.js)": ["TypeScript", "Node.js", "Express.js", "React.js", "PostgreSQL", "REST API", "Docker"],
+  "DevOps engineer": ["Linux", "Bash", "Docker", "Kubernetes", "Terraform", "AWS", "GitHub Actions", "Grafana"],
+  "AI engineer": ["Python", "AI Engineering", "Prompt Engineering", "RAG", "LangChain", "OpenAI API", "FastAPI"],
+  "Mobile developer (Flutter)": ["Dart", "Flutter", "Firebase", "REST API", "Git"],
+  "QA automation engineer": ["Automation Testing", "Playwright", "Postman", "JavaScript", "GitHub Actions"]
+}
