@@ -189,7 +189,7 @@ Decisions that shaped the build, and why. Each `Dn` is tagged in the commits tha
   that names no skill at all is still refused at creation.
 - **Agent's role:** I asked for this extension; the agent chose the on-demand design and tuned the
   prompt after live runs suggested C# for a Python backend and padded the reply.
-- **Commits:** —
+- **Commits:** `4d41bc5`
 - **Looking back:** —
 
 ## Anything else
