@@ -1,0 +1,18 @@
+{
+  "frontend frameworks": ["React.js", "Vue.js", "Angular", "jQuery"],
+  "SQL databases": ["PostgreSQL", "MySQL", "MSSQL", "Oracle", "SQLite"],
+  "document databases": ["MongoDB", "Firebase"],
+  "cloud platforms": ["AWS", "Azure", "Google Cloud"],
+  "CI/CD tools": ["Jenkins", "GitHub Actions", "GitLab", "Azure DevOps"],
+  "Python web frameworks": ["Django", "Flask", "FastAPI"],
+  "Node.js server frameworks": ["Express.js", "Nest.js"],
+  "browser test tools": ["Cypress", "Playwright", "Selenium"],
+  "cross-platform mobile frameworks": ["React Native", "Flutter"],
+  "statically typed OOP languages": ["Java", "C#", "Kotlin"],
+  "JavaScript dialects": ["JavaScript", "TypeScript"],
+  "CSS frameworks": ["Bootstrap", "Tailwind"],
+  "BI tools": ["Microsoft Power BI", "Tableau"],
+  "agile methods": ["Agile", "Scrum"],
+  "LLM toolkits": ["OpenAI API", "LangChain"],
+  "AI coding assistants": ["Claude Code", "GitHub Copilot"]
+}

@@ -1,7 +1,24 @@
+from datetime import date
+
 import pytest
 
 from bridge.graph import SkillGraph, load_graph
-from bridge.planner import Transfer, analyze_gap, load_roles, role_skill_ids
+from bridge.planner import (
+    GoalKind,
+    InvalidInputError,
+    Transfer,
+    analyze_gap,
+    build_lessons,
+    diff_paths,
+    load_families,
+    load_roles,
+    missed_days,
+    progress,
+    resolve_goal,
+    role_skill_ids,
+    schedule,
+    skills_mentioned,
+)
 
 
 @pytest.fixture
@@ -31,19 +48,33 @@ def test_known_skill_is_skipped_and_weak_one_is_short(graph):
     assert gap["Next.js"].transfer is Transfer.FULL
 
 
-def test_sibling_gives_transfer_credit(graph):
+def test_family_member_gives_transfer_credit(graph):
     levels = {sid(graph, "Vue.js"): 4, sid(graph, "JavaScript"): 4}
-    gap = by_name(graph, analyze_gap(graph, levels, [sid(graph, "React.js")]))
+    gap = by_name(
+        graph, analyze_gap(graph, levels, [sid(graph, "React.js"), sid(graph, "Node.js")])
+    )
     assert gap["React.js"].transfer is Transfer.SHORT
     assert gap["React.js"].bridge_from == sid(graph, "Vue.js")
     assert gap["React.js"].sessions < Transfer.FULL.sessions
+    assert gap["Node.js"].transfer is Transfer.FULL  # a graph sibling of Vue.js, but unrelated
 
 
 def test_known_child_shortens_its_parent(graph):
     gap = by_name(graph, analyze_gap(graph, {sid(graph, "Django"): 4}, [sid(graph, "Flask")]))
     assert gap["Python"].transfer is Transfer.SHORT
     assert gap["Python"].bridge_from == sid(graph, "Django")
-    assert gap["Flask"].transfer is Transfer.SHORT  # Django is Flask's sibling
+    assert gap["Flask"].transfer is Transfer.SHORT  # both Python web frameworks
+
+
+def test_language_family_transfer(graph):
+    gap = by_name(graph, analyze_gap(graph, {sid(graph, "Java"): 5}, [sid(graph, "C#")]))
+    assert gap["C#"].transfer is Transfer.SHORT
+    assert gap[".NET"].transfer is Transfer.FULL
+
+
+@pytest.mark.parametrize("family", list(load_families()))
+def test_every_family_names_known_skills(graph, family):
+    assert all(graph.find(name) for name in load_families()[family])
 
 
 def test_manual_add_and_remove(graph):
@@ -62,3 +93,94 @@ def test_manual_add_and_remove(graph):
 @pytest.mark.parametrize("role", list(load_roles()))
 def test_every_role_resolves_to_known_skills(graph, role):
     assert len(role_skill_ids(graph, role)) == len(load_roles()[role])
+
+
+# --- goals, lessons, progress, schedule, diff ---------------------------------------------
+
+MONDAY = date(2026, 12, 7)
+
+
+def test_project_text_finds_skills_in_mention_order(graph):
+    text = "A Next.js shop on PostgreSQL, deployed with Docker. Not Java, but JavaScript."
+    names = [graph[i].name for i in skills_mentioned(graph, text)]
+    assert names == ["Next.js", "PostgreSQL", "Docker", "Java", "JavaScript"]
+
+
+def test_resolve_goal_rejects_unknown_input(graph):
+    with pytest.raises(InvalidInputError):
+        resolve_goal(graph, GoalKind.STACK, "COBOL")
+    with pytest.raises(InvalidInputError):
+        resolve_goal(graph, GoalKind.ROLE, "Astronaut")
+    with pytest.raises(InvalidInputError):
+        resolve_goal(graph, GoalKind.PROJECT, "a nice website")
+
+
+def lessons_for(graph, levels, goal):
+    return build_lessons(graph, analyze_gap(graph, levels, [sid(graph, goal)]))
+
+
+def test_lessons_are_20_minute_sessions_per_transfer_class(graph):
+    lessons = lessons_for(graph, {sid(graph, "Vue.js"): 4, sid(graph, "JavaScript"): 4}, "React.js")
+    react, vue = sid(graph, "React.js"), sid(graph, "Vue.js")
+    assert [lesson.key for lesson in lessons] == [
+        f"{react}:short:{vue}:1",
+        f"{react}:short:{vue}:2",
+    ]
+    assert "Vue.js" in lessons[0].title
+
+
+def test_progress_reports_next_and_finished_skills(graph):
+    lessons = lessons_for(graph, {}, "Node.js")  # JavaScript (6) then Node.js (6)
+    done = {lesson.key for lesson in lessons[:6]}
+    state = progress(lessons, done)
+    assert state.done == 6
+    assert state.percent == 50
+    assert state.next == lessons[6]
+    assert state.finished_skills == (sid(graph, "JavaScript"),)
+    assert progress(lessons, {lesson.key for lesson in lessons}).next is None
+
+
+def test_schedule_uses_weekdays_and_restarts_from_today(graph):
+    lessons = lessons_for(graph, {}, "JavaScript")
+    friday = date(2026, 12, 11)
+    days = [day for day, _ in schedule(lessons, set(), friday)]
+    assert days[:2] == [friday, MONDAY.replace(day=14)]  # weekend skipped
+    later = schedule(lessons, {lessons[0].key}, MONDAY.replace(day=21))
+    assert later[0] == (MONDAY.replace(day=21), lessons[1])  # no backlog after a gap
+
+
+def test_missed_days_counts_study_days_only():
+    friday = date(2026, 12, 4)
+    assert missed_days(None, MONDAY) == 0
+    assert missed_days(friday, MONDAY) == 0  # weekend is not a miss
+    assert missed_days(friday, date(2026, 12, 9)) == 2  # Mon and Tue missed
+
+
+def test_diff_paths_reports_skill_changes_and_lost_progress(graph):
+    old = lessons_for(graph, {}, "Next.js")
+    new = lessons_for(graph, {sid(graph, "Node.js"): 1}, "React.js")
+    done = {old[0].key, old[7].key}  # one JavaScript lesson, one Node.js lesson
+    diff = diff_paths(old, new, done)
+    assert diff.added == ("React.js",)
+    assert diff.removed == ("Node.js", "Next.js")
+    assert diff.lost_done == 1
+    assert diff.changed
+    assert not diff_paths(old, old, done).changed
+
+
+def test_new_lesson_content_does_not_inherit_old_progress(graph):
+    js = {sid(graph, "JavaScript"): 4}  # pin JavaScript so only React.js changes
+    old = lessons_for(graph, js, "React.js")  # React.js from scratch: 6 lessons
+    new = lessons_for(graph, {**js, sid(graph, "Vue.js"): 4}, "React.js")  # bridged from Vue.js
+    done = {lesson.key for lesson in old if lesson.skill_name == "React.js"}
+    assert not done & {lesson.key for lesson in new}
+    diff = diff_paths(old, new, done)
+    assert diff.reshaped == ("React.js",)
+    assert diff.lost_done == 6
+
+
+def test_same_size_but_different_bridge_counts_as_reshaped(graph):
+    js = {sid(graph, "JavaScript"): 4}
+    old = lessons_for(graph, {**js, sid(graph, "Vue.js"): 4}, "React.js")
+    new = lessons_for(graph, {**js, sid(graph, "jQuery"): 4}, "React.js")
+    assert diff_paths(old, new, set()).reshaped == ("React.js",)

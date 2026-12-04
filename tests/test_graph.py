@@ -22,13 +22,6 @@ def test_ancestors_are_root_first(graph):
     assert graph.ancestors(graph.find("Python").id) == []
 
 
-def test_siblings_share_a_parent(graph):
-    react, vue, python = ids(graph, "React.js", "Vue.js", "Python")
-    assert vue in graph.siblings(react)
-    assert react not in graph.siblings(react)
-    assert graph.siblings(python) == set()
-
-
 def test_order_puts_ancestors_first_and_keeps_input_order(graph):
     next_js, js, node, python = ids(graph, "Next.js", "JavaScript", "Node.js", "Python")
     assert graph.order([next_js, python, js, node]) == [js, node, next_js, python]

@@ -53,7 +53,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** a UI shows the flow far better on video than Swagger or a terminal, and HTMX needs no JS
   build, so all logic stays in Python, which is what is judged. Trade-off: two response types per route group.
 - **Agent's role:** the agent proposed three interfaces; I picked this one. It scaffolded the uv project.
-- **Commits:** —
+- **Commits:** `f7381c6`
 - **Looking back:** —
 
 ### D2. SQLite through SQLModel
@@ -66,7 +66,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** zero setup for whoever runs it, and SQLModel models double as Pydantic schemas for FastAPI.
   Trade-off: SQLModel is younger than plain SQLAlchemy and hides some of it.
 - **Agent's role:** suggested by the agent; accepted.
-- **Commits:** —
+- **Commits:** `f7381c6`
 - **Looking back:** —
 
 ### D3. Local LLM through Ollama, with a deterministic fallback
@@ -80,8 +80,9 @@ The first command should list the commits for that decision. The second should s
 - **Why:** no secret exists anywhere, so none can leak. The fallback makes the app fully usable without
   any model, which is also the failure story. Trade-off: local models are weaker than hosted ones.
 - **Agent's role:** the agent first proposed a hosted API with a key; I overruled it after re-reading
-  the no-secrets rule and chose a local model.
-- **Commits:** —
+  the no-secrets rule and chose a local model. The agent checked the GPU (12 GB) and timed
+  `qwen2.5:7b`: about 50 s on a cold start, 5-6 s warm, valid JSON both times.
+- **Commits:** `f7381c6`
 - **Looking back:** —
 
 ### D4. Transfer credit comes from the graph shape, not from the LLM
@@ -96,6 +97,57 @@ The first command should list the commits for that decision. The second should s
   coarse (Kotlin sits under Android, Jest under JavaScript), so some credits are rough; the LLM tutor
   explains the transfer but never decides it.
 - **Agent's role:** the agent wrote the rules and tests; I chose graph-only over an LLM decision.
+- **Commits:** `3910ec5`
+- **Looking back:** the sibling half was wrong and was replaced a day later by D5.
+
+### D5. Transfer between related skills comes from small curated families, not graph siblings
+
+- **When:** day 2
+- **Area:** data
+- **Context:** an API test showed knowing Vue.js made Node.js "short": both sit under JavaScript in the
+  graph, next to TypeScript, jQuery, Jest and JSON. Sibling-ness in this graph says little.
+- **Options considered:** keep graph siblings; ask the LLM; restrict siblings to deep levels of the
+  graph; a small `families.json` of skills that solve the same problem.
+- **Choice:** 16 families (SQL databases, frontend frameworks, cloud platforms, Java/C#/Kotlin, ...).
+  The graph still drives ancestors and "you use a child of this skill" credit.
+- **Why:** stays deterministic and reviewable in one file; a test checks every name exists in the graph.
+  Trade-off: skills outside a family get no lateral credit until someone adds them.
+- **Agent's role:** the agent caught the problem in its own test, proposed the options and wrote the
+  file; I accepted families over LLM-decided transfer to keep D4's "LLM explains, never decides".
+- **Commits:** —
+- **Looking back:** —
+
+### D6. The schedule is recomputed from today; missed days never become backlog
+
+- **When:** day 2
+- **Area:** architecture
+- **Context:** the path must fit 20 minutes before standup and still work after a missed day.
+- **Options considered:** store fixed dates per lesson and mark overdue ones; recompute from today.
+- **Choice:** nothing stores dates except completions. Remaining lessons are laid out over weekdays from
+  today, one per day; the plan reports how many study days were missed, without guilt or catch-up.
+  `?today=` on the API lets the demo jump ahead in time.
+- **Why:** no overdue state to keep in sync, and a change of goal or gap needs no rescheduling step.
+  Trade-off: no "deadline" view; one lesson per day is fixed for now.
+- **Agent's role:** the agent proposed both; I chose recompute.
+- **Commits:** —
+- **Looking back:** —
+
+### D7. Lesson keys encode their content; only reads accept a client date
+
+- **When:** day 2
+- **Area:** data, security
+- **Context:** an end-of-day review by the `python-idiom-reviewer` subagent found that keys like
+  `react:1` survived a switch from "learn from scratch" to "bridge from Vue.js", so old progress
+  silently ticked a lesson the user never did; and `?today=` on write endpoints let a client store any
+  completion date.
+- **Options considered:** keep `skill:n` keys and migrate progress on change; keys with
+  `skill:transfer:bridge:n`; for dates, trust the client vs. server date on writes.
+- **Choice:** content-bearing keys (changed lessons count as `lost_done` in the diff, which compares
+  key sets per skill), and `?today=` only on `GET /plan`.
+- **Why:** no migration code, and the diff now reports "reshaped" skills honestly. Trade-off: a user who
+  gains a related skill loses ticks on lessons that changed, which is the truthful outcome.
+- **Agent's role:** the reviewer subagent reported 8 findings; the main agent applied all 8 and added
+  tests for both bugs.
 - **Commits:** —
 - **Looking back:** —
 

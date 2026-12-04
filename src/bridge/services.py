@@ -1,0 +1,147 @@
+"""Use cases: load a profile from the DB, run the pure planner on it, apply changes."""
+
+from dataclasses import dataclass
+from datetime import date
+
+from sqlmodel import Session
+
+from bridge.graph import load_graph
+from bridge.models import Completion, GapAction, GapEdit, Profile, ProfileIn, ProfileSkill
+from bridge.planner import (
+    GapItem,
+    InvalidInputError,
+    Lesson,
+    PathDiff,
+    Progress,
+    analyze_gap,
+    build_lessons,
+    diff_paths,
+    missed_days,
+    progress,
+    resolve_goal,
+    schedule,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    gap: list[GapItem]
+    lessons: list[Lesson]
+    done: frozenset[str]
+    progress: Progress
+    schedule: list[tuple[date, Lesson]]
+    missed_days: int
+
+
+def build_plan(profile: Profile, today: date) -> Plan:
+    graph = load_graph()
+    levels = {skill.skill_id: skill.level for skill in profile.skills}
+    goal_ids = resolve_goal(graph, profile.goal_kind, profile.goal_value)
+    gap = analyze_gap(graph, levels, goal_ids, added=profile.added, removed=profile.removed)
+    lessons = build_lessons(graph, gap)
+    done = frozenset(c.lesson_key for c in profile.completions)
+    last_done = max((c.completed_on for c in profile.completions), default=None)
+    return Plan(
+        gap=gap,
+        lessons=lessons,
+        done=done,
+        progress=progress(lessons, done),
+        schedule=schedule(lessons, done, today),
+        missed_days=missed_days(last_done, today),
+    )
+
+
+def _check_skills(skill_ids: list[int]) -> None:
+    graph = load_graph()
+    if unknown := [s for s in skill_ids if s not in graph]:
+        raise InvalidInputError(f"unknown skill ids: {unknown}")
+
+
+def _validate(data: ProfileIn) -> None:
+    _check_skills([s.skill_id for s in data.skills])
+    resolve_goal(load_graph(), data.goal_kind, data.goal_value)
+
+
+def _skills(data: ProfileIn) -> list[ProfileSkill]:
+    latest = {s.skill_id: s for s in data.skills}  # a repeated skill keeps its last entry
+    return [ProfileSkill(**s.model_dump()) for s in latest.values()]
+
+
+def create_profile(db: Session, data: ProfileIn) -> Profile:
+    _validate(data)
+    profile = Profile(name=data.name, goal_kind=data.goal_kind, goal_value=data.goal_value)
+    profile.skills = _skills(data)
+    db.add(profile)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    diff: PathDiff
+    plan: Plan
+
+
+@dataclass(frozen=True, slots=True)
+class LessonDone:
+    completed: Lesson
+    skill_finished: bool
+    plan: Plan
+
+
+def _save(db: Session, profile: Profile) -> None:
+    db.add(profile)
+    db.commit()
+    db.refresh(profile)
+
+
+def _save_and_diff(db: Session, profile: Profile, before: Plan, today: date) -> Change:
+    _save(db, profile)
+    after = build_plan(profile, today)
+    return Change(diff_paths(before.lessons, after.lessons, before.done), after)
+
+
+def update_profile(db: Session, profile: Profile, data: ProfileIn, today: date) -> Change:
+    _validate(data)
+    before = build_plan(profile, today)
+    profile.skills = []
+    db.flush()  # delete-orphan frees the (profile_id, skill_id) keys before re-adding them
+    profile.name, profile.goal_kind, profile.goal_value = data.name, data.goal_kind, data.goal_value
+    profile.skills = _skills(data)
+    return _save_and_diff(db, profile, before, today)
+
+
+def edit_gap(db: Session, profile: Profile, edit: GapEdit, today: date) -> Change:
+    _check_skills([edit.skill_id])
+    before = build_plan(profile, today)
+    added = [s for s in profile.added if s != edit.skill_id]
+    removed = [s for s in profile.removed if s != edit.skill_id]
+    match edit.action:
+        case GapAction.ADD:
+            added.append(edit.skill_id)
+        case GapAction.REMOVE:
+            removed.append(edit.skill_id)
+    profile.added, profile.removed = added, removed  # new lists so the JSON columns are saved
+    return _save_and_diff(db, profile, before, today)
+
+
+def complete_lesson(db: Session, profile: Profile, key: str, today: date) -> LessonDone:
+    lessons = build_plan(profile, today).lessons
+    lesson = next((lesson for lesson in lessons if lesson.key == key), None)
+    if lesson is None:
+        raise InvalidInputError(f"no lesson {key!r} in the current path")
+    if key not in {c.lesson_key for c in profile.completions}:
+        profile.completions.append(Completion(lesson_key=key, completed_on=today))
+        _save(db, profile)
+    plan = build_plan(profile, today)
+    return LessonDone(lesson, lesson.skill_id in plan.progress.finished_skills, plan)
+
+
+def undo_lesson(db: Session, profile: Profile, key: str, today: date) -> Plan:
+    for completion in profile.completions:
+        if completion.lesson_key == key:
+            db.delete(completion)
+    db.commit()
+    db.refresh(profile)
+    return build_plan(profile, today)

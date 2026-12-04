@@ -58,12 +58,6 @@ class SkillGraph:
     def is_ancestor(self, ancestor_id: int, skill_id: int) -> bool:
         return ancestor_id in self.ancestors(skill_id)
 
-    def siblings(self, skill_id: int) -> set[int]:
-        parent = self[skill_id].parent_id
-        if parent is None:
-            return set()  # roots are unrelated to each other
-        return {s.id for s in self._skills.values() if s.parent_id == parent} - {skill_id}
-
     def order(self, skill_ids: Iterable[int]) -> list[int]:
         """Order ids so every ancestor in the set comes before its descendants.
 
