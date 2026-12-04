@@ -20,6 +20,7 @@ from bridge.models import (
     Profile,
     ProfileIn,
     ProfileOut,
+    ProjectReadOut,
 )
 from bridge.planner import load_roles
 from bridge.tutor import Tutor, get_tutor
@@ -105,3 +106,8 @@ def explain(skill_id: int, profile: ProfileDep, tutor: TutorDep) -> NoteOut:
 @router.post("/profiles/{profile_id}/tutor/argue")
 def argue(data: ArgueIn, profile: ProfileDep, tutor: TutorDep) -> OrderReplyOut:
     return OrderReplyOut.model_validate(services.argue(profile, data.message, tutor))
+
+
+@router.post("/profiles/{profile_id}/tutor/project")
+def read_project(profile: ProfileDep, tutor: TutorDep) -> ProjectReadOut:
+    return ProjectReadOut.model_validate(services.read_project(profile, tutor))

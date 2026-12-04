@@ -115,6 +115,16 @@
     </label>
     <button type="submit" class="secondary">Add</button>
   </form>
+
+  {% if profile.goal_kind == "project" %}
+  <p>
+    <button class="secondary" hx-post="{{ base }}/tutor/project" hx-target="#project-read"
+            hx-disabled-elt="this">
+      Find skills the project implies<span class="htmx-indicator"> · thinking…</span>
+    </button>
+  </p>
+  <div id="project-read" aria-live="polite"></div>
+  {% endif %}
 </section>
 
 <section class="card">

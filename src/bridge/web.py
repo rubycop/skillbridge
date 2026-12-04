@@ -251,6 +251,16 @@ def argue_part(
     return templates.TemplateResponse(request, "_order_reply.html", context)
 
 
+@router.post("/profiles/{profile_id}/tutor/project")
+def project_part(request: Request, profile: ProfileDep, tutor: TutorDep) -> HTMLResponse:
+    try:
+        reply = services.read_project(profile, tutor)
+    except InvalidInputError as exc:
+        return error_fragment(str(exc))
+    context = {"reply": reply, "profile": profile}
+    return templates.TemplateResponse(request, "_project_read.html", context)
+
+
 @router.get("/skill-row")
 def skill_row_part(request: Request) -> HTMLResponse:
     context = {"name": "", "level": 3, "years": 0}

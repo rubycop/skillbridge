@@ -147,3 +147,24 @@ def test_model_text_is_escaped_in_the_tutor_fragments(client, page_url):
         assert "Tutor ·" in html  # the model answered
         assert script not in html
         assert "&lt;script&gt;" in html
+
+
+def test_project_goal_offers_implied_skills_to_add(client):
+    form = {**FORM, "goal_kind": "project", "goal_value": "An online shop in React.js"}
+    page_url = client.post("/profiles", data=form, follow_redirects=False).headers["location"]
+    assert "Find skills the project implies" in client.get(page_url).text
+
+    answer = {"reply": "A shop stores orders.", "skills": ["PostgreSQL", "React.js"]}
+
+    def model(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"message": {"content": json.dumps(answer)}})
+
+    transport = httpx.MockTransport(model)
+    app.dependency_overrides[get_tutor] = lambda: Tutor(
+        httpx.Client(base_url="http://model.test", transport=transport)
+    )
+    html = client.post(f"{page_url}/tutor/project").text
+    assert "Add PostgreSQL" in html
+    assert "Add React.js" not in html  # already in the plan
+    added = client.post(f"{page_url}/gap", data={"skill": "PostgreSQL", "action": "add"}).text
+    assert "Added: SQL, PostgreSQL." in added  # with the skill it builds on

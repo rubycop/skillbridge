@@ -9,6 +9,7 @@ from bridge.graph import load_graph
 from bridge.models import Completion, GapAction, GapEdit, Profile, ProfileIn, ProfileSkill
 from bridge.planner import (
     GapItem,
+    GoalKind,
     InvalidInputError,
     Lesson,
     PathDiff,
@@ -23,7 +24,7 @@ from bridge.planner import (
     resolve_goal,
     schedule,
 )
-from bridge.tutor import Note, OrderReply, Tutor
+from bridge.tutor import Note, OrderReply, ProjectRead, Tutor
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,3 +187,11 @@ def explain(profile: Profile, skill_id: int, tutor: Tutor) -> Note:
 
 def argue(profile: Profile, message: str, tutor: Tutor) -> OrderReply:
     return tutor.argue(load_graph(), build_gap(profile), message)
+
+
+def read_project(profile: Profile, tutor: Tutor) -> ProjectRead:
+    """Skills the project goal implies; the user adds the ones they want as gap edits."""
+    if profile.goal_kind != GoalKind.PROJECT:
+        raise InvalidInputError("only a project goal has a description to read")
+    exclude = {item.skill_id for item in build_gap(profile)} | skill_levels(profile).keys()
+    return tutor.read_project(load_graph(), profile.goal_value, exclude)

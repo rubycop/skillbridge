@@ -102,3 +102,13 @@ def test_model_proposal_that_breaks_the_graph_is_refused_by_the_api(client, prof
     graph = load_graph()
     child_first = [graph.find("Next.js").id, graph.find("Node.js").id]
     assert client.put(f"{url}/order", json={"order": child_first}).status_code == 422
+
+
+def test_project_read_suggests_and_only_for_project_goals(client, profile_id):
+    url = f"/api/profiles/{profile_id}/tutor/project"
+    assert client.post(url).status_code == 422  # a stack goal has no description to read
+
+    project = {**PROFILE, "goal_kind": "project", "goal_value": "A Next.js shop with Docker"}
+    pid = client.post("/api/profiles", json=project).json()["id"]
+    body = client.post(f"/api/profiles/{pid}/tutor/project").json()
+    assert (body["source"], body["skills"]) == ("offline", [])  # both named skills are planned

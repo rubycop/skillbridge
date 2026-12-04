@@ -1,35 +1,7 @@
 # Work log
 
-Record the decisions that shaped your solution, and why you made them. Pick real choices you had to weigh, not every small step. Judges and reviewers read this alongside your code, demo and agent files.
-
-Keep it short: a few lines per field is enough. Don't put your name or other personal details in this file.
-
-## Linking decisions to your git history
-
-Every decision must be traceable in your commits. Follow these three rules:
-
-1. **Give each decision an ID**: `D1`, `D2`, `D3`, and so on, in the order you make them.
-2. **Log it when you make it.** Add the entry to this file in the same commit as the first code that carries the decision out, or in an earlier commit. Don't write the log at the end.
-3. **Tag every commit that carries the decision out** with a trailer on the last line of the commit message:
-
-   ```
-   Add retry wrapper for outbound HTTP calls
-
-   Decision: D4
-   ```
-
-   A commit that carries out more than one decision gets one trailer line per decision.
-
-Don't squash, rebase or force-push your history, because that removes the link between this log and your code.
-
-Check your links before you submit:
-
-```
-git log --grep="Decision: D4" --oneline
-git log --oneline -- .worklog/README.md
-```
-
-The first command should list the commits for that decision. The second should show this file growing over the five days, not appearing in one commit at the end.
+Decisions that shaped the build, and why. Each `Dn` is tagged in the commits that carry it out
+(`git log --grep="Decision: Dn" --oneline`).
 
 ## About your build
 
@@ -39,7 +11,7 @@ The first command should list the commits for that decision. The second should s
 | Interface (API, CLI, UI, other) | Web UI (server-rendered + HTMX) and JSON API |
 | Coding agent(s) and model(s) | Claude Code, Claude Opus 5.5 |
 | LLM used in the agent feature | Local model via Ollama, deterministic fallback when unavailable |
-| Extensions built, if any | |
+| Extensions built, if any | LLM reading of a project description for implied skills (D11) |
 
 ## Decisions
 
@@ -79,9 +51,8 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** Ollama on localhost only; every tutor call has a graph-based fallback and the UI shows "offline".
 - **Why:** no secret exists anywhere, so none can leak. The fallback makes the app fully usable without
   any model, which is also the failure story. Trade-off: local models are weaker than hosted ones.
-- **Agent's role:** the agent first proposed a hosted API with a key; I overruled it after re-reading
-  the no-secrets rule and chose a local model. The agent checked the GPU (12 GB) and timed
-  `qwen2.5:7b`: about 50 s on a cold start, 5-6 s warm, valid JSON both times.
+- **Agent's role:** the agent first proposed a hosted API with a key; I overruled it (no-secrets rule).
+  It then timed `qwen2.5:7b` on the 12 GB GPU: ~50 s cold, 5-6 s warm, valid JSON both times.
 - **Commits:** `f7381c6`
 - **Looking back:** —
 
@@ -136,10 +107,9 @@ The first command should list the commits for that decision. The second should s
 
 - **When:** day 2
 - **Area:** data, security
-- **Context:** an end-of-day review by the `python-idiom-reviewer` subagent found that keys like
-  `react:1` survived a switch from "learn from scratch" to "bridge from Vue.js", so old progress
-  silently ticked a lesson the user never did; and `?today=` on write endpoints let a client store any
-  completion date.
+- **Context:** the `python-idiom-reviewer` subagent found that keys like `react:1` survived a switch
+  from "from scratch" to "bridge from Vue.js", silently ticking a lesson never done; and `?today=` on
+  writes let a client store any completion date.
 - **Options considered:** keep `skill:n` keys and migrate progress on change; keys with
   `skill:transfer:bridge:n`; for dates, trust the client vs. server date on writes.
 - **Choice:** content-bearing keys (changed lessons count as `lost_done` in the diff, which compares
@@ -159,9 +129,8 @@ The first command should list the commits for that decision. The second should s
   plan: progress, today's session, the gap table, the dated path and the diff notice.
 - **Options considered:** one fragment per widget with out-of-band swaps; re-render the whole page
   on every action; one `#plan` fragment that every action on the profile page swaps whole.
-- **Choice:** every action returns `_plan.html`; the full page includes the same template. Creating a
-  profile is a plain POST + 303 redirect, so it works without JavaScript. Input errors come back as 422
-  with the fragment, and an `htmx-config` meta tag lets htmx swap 422. htmx 2.0.11 is vendored.
+- **Choice:** every action returns `_plan.html`, which the full page also includes. Creating a profile
+  is a plain POST + 303 redirect; input errors return 422 fragments (htmx 2.0.11, vendored).
 - **Why:** one template, one render function, no state that can drift between widgets, and the web
   routes call the same services as the JSON API. Trade-off: a click re-renders a ~50-row table.
 - **Agent's role:** the agent ran the ui-consistency phase first: the repo had no pages or theme, so
@@ -182,13 +151,12 @@ The first command should list the commits for that decision. The second should s
   Every failure (connect, timeout, HTTP error, bad JSON, schema mismatch) becomes `Offline(reason)`, and
   a graph-only fallback answers instead, labelled "Tutor offline" with the reason. A model warm-up runs
   at startup because a cold start (~50 s) is longer than the 30 s request timeout.
-- **Why:** the schema doubles as the validator, so there is one source of truth. With `qwen2.5:7b`
-  live tests showed the model over-applying rules ("Docker must wait for Node.js") and leaving `order`
-  null while agreeing in text. Fixes: `order` is required, and the graph computes the earliest order it
-  allows for the skills the user names and puts it in the prompt; the model only judges and explains.
+- **Why:** the schema doubles as the validator. Live tests with `qwen2.5:7b` showed it over-applying
+  rules and leaving `order` null while agreeing in text, so `order` is required and the graph puts
+  the earliest order it allows for the named skills in the prompt; the model only judges.
 - **Agent's role:** the agent ran the live tests that exposed both model failures and changed the
   prompt and schema; the `llm-failure-tester` subagent attacked the failure paths.
-- **Commits:** —
+- **Commits:** `ba2fbe0`
 - **Looking back:** —
 
 ### D10. A user's order is stored, but every order is checked against the graph
@@ -200,14 +168,32 @@ The first command should list the commits for that decision. The second should s
 - **Choice:** `Profile.order` holds skill ids. `analyze_gap` sorts by it, then `graph.order` pulls any
   ancestor back in front, so the graph has the last word. `order_problems` refuses proposals that
   drop, add or repeat skills or break a "builds on" rule, both for model proposals and on apply.
-- **Why:** an order survives gap and goal changes (unknown skills fall in after it), and no client
-  or model can store an order that breaks prerequisites. Trade-off: the new column needs a fresh
-  `bridge.db` for databases created before day 4 (no migrations in a five-day build).
-- **Agent's role:** the agent chose and implemented this within the day-4 plan I had approved
-  ("argue order", reorder validated by the graph).
+- **Why:** an order survives gap and goal changes, and no client or model can store one that breaks
+  prerequisites. Trade-off: databases from before day 4 must be recreated (no migrations).
+- **Agent's role:** the agent chose this within the day-4 plan I had approved.
+- **Commits:** `ba2fbe0`
+- **Looking back:** —
+
+### D11. Extension: the tutor reads a project for skills it implies; the user adds them
+
+- **When:** day 5
+- **Area:** agent feature
+- **Context:** a project goal only counted skills named word for word, so "a mobile app with a
+  Python backend" never brought in a mobile framework.
+- **Options considered:** read the text at profile creation and store the result (a new column, so
+  old databases break again); suggest on demand and add through the existing gap edits.
+- **Choice:** a "Find skills the project implies" button on project goals. The model picks from the
+  graph's 100 names; unknown, repeated, planned or known skills are dropped, at most 6 are kept, and
+  each comes back as an "Add" button. Offline, only named skills count, and the reply says so.
+- **Why:** no schema change, and the user decides, as with the order (D9). Trade-off: a description
+  that names no skill at all is still refused at creation.
+- **Agent's role:** I asked for this extension; the agent chose the on-demand design and tuned the
+  prompt after live runs suggested C# for a Python backend and padded the reply.
 - **Commits:** —
 - **Looking back:** —
 
 ## Anything else
 
-Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
+- Transfer families cover 16 groups; other skills get no lateral credit.
+- A project goal must name at least one graph skill; the tutor reads it only after creation.
+- One lesson per weekday, no deadline view. Next: a pace setting and more curated families.

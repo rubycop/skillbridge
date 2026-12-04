@@ -161,6 +161,14 @@ class NoteOut(Out):
     why_offline: str | None
 
 
+class ProjectReadOut(Out):
+    reply: str
+    skills: list[int]
+    names: list[str]
+    source: Source
+    why_offline: str | None
+
+
 class OrderReplyOut(Out):
     reply: str
     proposal: list[int] | None

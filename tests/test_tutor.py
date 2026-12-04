@@ -245,3 +245,36 @@ def test_blank_model_text_falls_back(graph, gap):
         graph, gap[0], {}
     )
     assert note.source is Source.OFFLINE
+
+
+# --- reading a project for implied skills -------------------------------------------------
+
+
+def test_project_read_keeps_only_new_graph_skills(graph):
+    known = {sid(graph, "JavaScript")}
+    answer = {
+        "reply": "A web shop needs storage and a deploy story.",
+        "skills": ["PostgreSQL", "postgresql", "COBOL", "JavaScript", "Docker", *["Golang"] * 3],
+    }
+    read = tutor_answering(json.dumps(answer)).read_project(graph, "a web shop", known)
+    assert read.source is Source.MODEL
+    assert read.names == ("PostgreSQL", "Docker", "Golang")  # no dupes, unknowns or known skills
+
+
+def test_project_read_is_capped(graph):
+    names = [skill.name for skill in graph][:20]
+    read = tutor_answering(json.dumps({"reply": "Lots.", "skills": names})).read_project(
+        graph, "everything", set()
+    )
+    assert len(read.skills) == 6
+
+
+@pytest.mark.parametrize(
+    "tutor",
+    [tutor_failing(httpx.ConnectError), tutor_answering(json.dumps({"reply": "x"}))],
+)
+def test_project_read_offline_uses_only_named_skills(graph, tutor):
+    read = tutor.read_project(graph, "A shop in Django with Docker", {sid(graph, "Docker")})
+    assert read.source is Source.OFFLINE
+    assert read.names == ("Django",)
+    assert "offline" in read.reply

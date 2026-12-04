@@ -1,0 +1,14 @@
+{% include "_source.html" %}
+<div class="tutor">
+  <p>{{ reply.reply }}</p>
+  {% if reply.names %}
+  <p>
+    {% for name in reply.names %}
+    <button class="secondary small" hx-post="/profiles/{{ profile.id }}/gap" hx-target="#plan"
+            hx-vals='{{ {"skill": name, "action": "add"} | tojson }}'>Add {{ name }}</button>
+    {% endfor %}
+  </p>
+  {% else %}
+  <p class="muted">No skills to add beyond what your plan already has.</p>
+  {% endif %}
+</div>

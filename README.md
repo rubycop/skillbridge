@@ -20,8 +20,8 @@ Open http://127.0.0.1:8000 for the web UI, or http://127.0.0.1:8000/docs for the
 
 ### Optional: the LLM tutor
 
-The tutor explains how your known skills transfer to a new one and argues with you about the order
-of your path. It runs on a local [Ollama](https://ollama.com) server; no API keys are used or stored.
+The tutor explains how your known skills transfer to a new one, argues with you about the order
+of your path, and reads a project goal for skills it needs but does not name. It runs on a local [Ollama](https://ollama.com) server; no API keys are used or stored.
 
 ```sh
 ollama pull qwen2.5:7b

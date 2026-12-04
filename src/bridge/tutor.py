@@ -1,4 +1,4 @@
-"""The LLM tutor: explains how known skills transfer, and argues about the order of a path.
+"""The LLM tutor: explains transfer, argues about order, and reads a project for implied skills.
 
 This is the only module that talks to a model (a local Ollama server). Every call has a
 deterministic fallback built from the skill graph, and every answer says where it came from,
@@ -8,7 +8,7 @@ checked against the graph before anyone can apply it.
 
 import logging
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
@@ -38,6 +38,7 @@ OLLAMA_URL = os.environ.get("BRIDGE_OLLAMA_URL", "http://localhost:11434")
 TIMEOUT = httpx.Timeout(30.0, connect=2.0)  # a warm 7B model answers in ~6 s
 MAX_TEXT = 1000
 MAX_MESSAGE = 500
+MAX_SUGGESTIONS = 6
 
 SYSTEM = (
     "You are a concise, friendly programming tutor for experienced developers. "
@@ -70,6 +71,11 @@ class OrderAnswer(BaseModel):
     order: list[str]  # every path skill by name, in the order the tutor recommends
 
 
+class ProjectAnswer(BaseModel):
+    reply: Annotated[Text, StringConstraints(max_length=400)]  # in the schema: keeps it short
+    skills: list[str]  # graph skills the project needs that its text does not name
+
+
 # --- what the tutor gives back -------------------------------------------------------------
 
 
@@ -91,6 +97,15 @@ class OrderReply:
     source: Source
     why_offline: str | None = None
     rejected: tuple[str, ...] = ()  # why the model's own proposal was refused
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectRead:
+    reply: str
+    skills: tuple[int, ...]  # graph skills to suggest, none already in the gap or known
+    names: tuple[str, ...]
+    source: Source
+    why_offline: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +197,30 @@ class Tutor:
             return fallback_argue(graph, gap, message, why_offline=str(exc))
         return checked_reply(graph, path, answer)
 
+    def read_project(self, graph: SkillGraph, text: str, exclude: Collection[int]) -> ProjectRead:
+        """Skills from the graph that a project needs but its text does not name."""
+        text = text.strip()[:MAX_MESSAGE]
+        have = _names(graph, sorted(exclude)) or "none"
+        everything = ", ".join(skill.name for skill in graph)
+        prompt = (
+            f"Project description: {text!r}\n"
+            f"Skills in the skill graph (use only these names): {everything}.\n"
+            f"Already in the developer's plan or known: {have}.\n"
+            "Which skills will this project need that the description does not name? Keep to "
+            "the technologies it names (a Python backend does not need C#), and include the "
+            "platform it implies (a mobile app needs Mobile, a web app needs HTML and CSS). "
+            f"Set `skills` to at most {MAX_SUGGESTIONS} of them, most needed first. "
+            "Write `reply`: one sentence that says what the project needs them for, for example "
+            "'A runner app needs a mobile framework and somewhere to host its API.'"
+        )
+        try:
+            answer = self.ask(ProjectAnswer, prompt)
+        except TutorOfflineError as exc:
+            log.warning("tutor project read offline: %s", exc)
+            return fallback_project(graph, text, exclude, why_offline=str(exc))
+        found = [skill.id for name in answer.skills if (skill := graph.find(name))]
+        return _suggest(answer.reply, graph, found, exclude, Source.MODEL)
+
 
 def checked_reply(graph: SkillGraph, path: list[int], answer: OrderAnswer) -> OrderReply:
     """The model's reply, with its proposed order kept only if the graph allows it."""
@@ -207,6 +246,19 @@ def _proposal(
         return OrderReply(reply, None, (), source, why_offline)
     names = tuple(graph[s].name for s in proposal)
     return OrderReply(reply, tuple(proposal), names, source, why_offline)
+
+
+def _suggest(
+    reply: str,
+    graph: SkillGraph,
+    found: Sequence[int],
+    exclude: Collection[int],
+    source: Source,
+    why_offline: str | None = None,
+) -> ProjectRead:
+    """Keep each new skill once, in the order given, and cap the list."""
+    new = [s for s in dict.fromkeys(found) if s not in exclude][:MAX_SUGGESTIONS]
+    return ProjectRead(reply, tuple(new), tuple(graph[s].name for s in new), source, why_offline)
 
 
 # --- deterministic fallbacks: always available, built only from the graph ------------------
@@ -257,6 +309,15 @@ def fallback_argue(
     if blockers:
         reply += f" {it.capitalize()} still {comes} after {blockers}, which {it} {builds} on."
     return _proposal(reply, graph, path, proposal, Source.OFFLINE, why_offline)
+
+
+def fallback_project(
+    graph: SkillGraph, text: str, exclude: Collection[int], *, why_offline: str | None = None
+) -> ProjectRead:
+    """Without a model only skills named in the text count; say so."""
+    found = skills_mentioned(graph, text)
+    reply = "Only the skills your project names by name are used while the tutor is offline."
+    return _suggest(reply, graph, found, exclude, Source.OFFLINE, why_offline)
 
 
 @cache
