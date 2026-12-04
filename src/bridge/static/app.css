@@ -15,6 +15,8 @@
   --full: #e8ecf7;
   --short: #dff1ff;
   --skip: #eceff3;
+  --tutor: #f1ecfb;
+  --offline: #fff0db;
   --space: 0.5rem;
   --radius: 8px;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -47,7 +49,8 @@ input, select {
   font: inherit; padding: var(--space); border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface); color: var(--text);
 }
-label > input { display: block; width: 100%; box-sizing: border-box; margin-top: calc(var(--space) / 2); font-weight: 400; }
+textarea { font: inherit; padding: var(--space); border: 1px solid var(--border); border-radius: var(--radius); }
+label > input, label > textarea { display: block; width: 100%; box-sizing: border-box; margin-top: calc(var(--space) / 2); font-weight: 400; }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius); margin: 0 0 calc(var(--space) * 2); }
 .skill-row { display: flex; gap: var(--space); margin-bottom: var(--space); }
 .skill-row input { flex: 1; }
@@ -93,3 +96,10 @@ tr.next { background: var(--short); }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
+
+.badge.source { background: var(--tutor); }
+.badge.offline { background: var(--offline); }
+.small-text { font-size: 0.875rem; }
+.tutor { background: var(--tutor); border-radius: var(--radius); padding: var(--space) calc(var(--space) * 2); margin-top: var(--space); }
+.tutor p { margin: var(--space) 0; }
+button[disabled] { opacity: 0.6; cursor: progress; }

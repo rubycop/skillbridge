@@ -1,0 +1,17 @@
+{% include "_source.html" %}
+<div class="tutor">
+  <p>{{ reply.reply }}</p>
+  {% if reply.rejected %}
+  <p class="notice" role="status">
+    The tutor suggested an order the skill graph does not allow, so it was not offered:
+    {{ reply.rejected | join("; ") }}.
+  </p>
+  {% endif %}
+  {% if reply.proposal %}
+  <p><strong>Proposed order:</strong> {{ reply.proposal_names | join(" → ") }}</p>
+  <form hx-post="/profiles/{{ profile.id }}/order" hx-target="#plan">
+    {% for skill_id in reply.proposal %}<input type="hidden" name="order" value="{{ skill_id }}">{% endfor %}
+    <button type="submit">Apply this order</button>
+  </form>
+  {% endif %}
+</div>

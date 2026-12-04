@@ -8,6 +8,7 @@ from sqlalchemy import JSON, Column
 from sqlmodel import Field, Relationship, SQLModel
 
 from bridge.planner import GoalKind, Transfer
+from bridge.tutor import MAX_MESSAGE, Source
 
 
 class Profile(SQLModel, table=True):
@@ -18,6 +19,7 @@ class Profile(SQLModel, table=True):
     # Manual gap edits. JSON columns: always assign a new list, never mutate in place.
     added: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     removed: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    order: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
 
     skills: list["ProfileSkill"] = Relationship(cascade_delete=True)
     completions: list["Completion"] = Relationship(cascade_delete=True)
@@ -61,6 +63,14 @@ class GapAction(StrEnum):
 class GapEdit(SQLModel):
     skill_id: int
     action: GapAction
+
+
+class OrderIn(SQLModel):
+    order: list[int] = Field(default_factory=list, max_length=200)  # empty: back to graph order
+
+
+class ArgueIn(SQLModel):
+    message: str = Field(min_length=1, max_length=MAX_MESSAGE)
 
 
 # --- API output: read straight from planner dataclasses (properties included) ---------------
@@ -127,6 +137,7 @@ class ProfileOut(Out):
     goal_value: str
     added: list[int]
     removed: list[int]
+    order: list[int]
     skills: list[SkillLevelOut]
 
 
@@ -139,3 +150,21 @@ class LessonDoneOut(Out):
     completed: LessonOut
     skill_finished: bool
     plan: PlanOut
+
+
+class NoteOut(Out):
+    skill_id: int
+    skill: str
+    text: str
+    task: str
+    source: Source
+    why_offline: str | None
+
+
+class OrderReplyOut(Out):
+    reply: str
+    proposal: list[int] | None
+    proposal_names: list[str]
+    source: Source
+    why_offline: str | None
+    rejected: list[str]

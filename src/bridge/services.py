@@ -17,10 +17,13 @@ from bridge.planner import (
     build_lessons,
     diff_paths,
     missed_days,
+    order_problems,
+    path_skills,
     progress,
     resolve_goal,
     schedule,
 )
+from bridge.tutor import Note, OrderReply, Tutor
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,11 +36,25 @@ class Plan:
     missed_days: int
 
 
+def skill_levels(profile: Profile) -> dict[int, int]:
+    return {skill.skill_id: skill.level for skill in profile.skills}
+
+
+def build_gap(profile: Profile) -> list[GapItem]:
+    graph = load_graph()
+    return analyze_gap(
+        graph,
+        skill_levels(profile),
+        resolve_goal(graph, profile.goal_kind, profile.goal_value),
+        added=profile.added,
+        removed=profile.removed,
+        order=profile.order,
+    )
+
+
 def build_plan(profile: Profile, today: date) -> Plan:
     graph = load_graph()
-    levels = {skill.skill_id: skill.level for skill in profile.skills}
-    goal_ids = resolve_goal(graph, profile.goal_kind, profile.goal_value)
-    gap = analyze_gap(graph, levels, goal_ids, added=profile.added, removed=profile.removed)
+    gap = build_gap(profile)
     lessons = build_lessons(graph, gap)
     done = frozenset(c.lesson_key for c in profile.completions)
     last_done = max((c.completed_on for c in profile.completions), default=None)
@@ -145,3 +162,27 @@ def undo_lesson(db: Session, profile: Profile, key: str, today: date) -> Plan:
     db.commit()
     db.refresh(profile)
     return build_plan(profile, today)
+
+
+# --- order and tutor -----------------------------------------------------------------------
+
+
+def set_order(db: Session, profile: Profile, order: list[int], today: date) -> Plan:
+    """Apply a new order of the path's skills (checked against the graph); [] resets it."""
+    path = path_skills(build_gap(profile))
+    if order and (problems := order_problems(load_graph(), path, order)):
+        raise InvalidInputError("; ".join(problems))
+    profile.order = list(order)  # a new list so the JSON column is saved
+    _save(db, profile)
+    return build_plan(profile, today)
+
+
+def explain(profile: Profile, skill_id: int, tutor: Tutor) -> Note:
+    gap = build_gap(profile)
+    if (item := next((i for i in gap if i.skill_id == skill_id and i.sessions), None)) is None:
+        raise InvalidInputError(f"skill {skill_id} has no lessons in the current path")
+    return tutor.transfer_note(load_graph(), item, skill_levels(profile))
+
+
+def argue(profile: Profile, message: str, tutor: Tutor) -> OrderReply:
+    return tutor.argue(load_graph(), build_gap(profile), message)

@@ -13,6 +13,8 @@ from bridge.planner import (
     load_families,
     load_roles,
     missed_days,
+    move_first,
+    order_problems,
     progress,
     resolve_goal,
     role_skill_ids,
@@ -185,3 +187,30 @@ def test_same_size_but_different_bridge_counts_as_reshaped(graph):
     old = lessons_for(graph, {**js, sid(graph, "Vue.js"): 4}, "React.js")
     new = lessons_for(graph, {**js, sid(graph, "jQuery"): 4}, "React.js")
     assert diff_paths(old, new, set()).reshaped == ("React.js",)
+
+
+# --- user order -----------------------------------------------------------------------------
+
+
+def test_user_order_is_kept_where_the_graph_allows_it(graph):
+    docker, next_js, node = sid(graph, "Docker"), sid(graph, "Next.js"), sid(graph, "Node.js")
+    goal = [next_js]
+
+    def names(order):
+        gap = analyze_gap(graph, {}, goal, added=[docker], order=order)
+        return [graph[i.skill_id].name for i in gap]
+
+    assert names([docker])[0] == "Docker"
+    assert names([next_js, node]).index("Node.js") < names([next_js, node]).index("Next.js")
+
+
+def test_order_problems_explain_what_the_graph_forbids(graph):
+    js, node, docker = sid(graph, "JavaScript"), sid(graph, "Node.js"), sid(graph, "Docker")
+    path = [js, node, docker]
+    assert order_problems(graph, path, [docker, js, node]) == []
+    assert order_problems(graph, path, [node, js, docker]) == [
+        "Node.js builds on JavaScript, so JavaScript comes first"
+    ]
+    assert order_problems(graph, path, [js, node])  # a skill went missing
+    assert move_first(graph, path, [node]) == [js, node, docker]  # JavaScript stays in front
+    assert move_first(graph, path, [docker]) == [docker, js, node]

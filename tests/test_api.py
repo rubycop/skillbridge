@@ -1,8 +1,13 @@
+import json
 from datetime import date, timedelta
 
+import httpx
 import pytest
 
+from bridge.graph import load_graph
+from bridge.main import app
 from bridge.planner import missed_days
+from bridge.tutor import Tutor, get_tutor
 
 PROFILE = {
     "name": "Demo",
@@ -77,3 +82,23 @@ def test_update_profile_reports_diff(client, profile_id):
     assert change["diff"]["added"] == ["React.js"]
     assert change["diff"]["removed"] == ["Node.js", "Next.js"]
     assert {g["name"]: g["transfer"] for g in change["plan"]["gap"]}["React.js"] == "short"
+
+
+def test_model_proposal_that_breaks_the_graph_is_refused_by_the_api(client, profile_id):
+    broken = {"reply": "Sure, Next.js first.", "order": ["Next.js", "Node.js"]}
+
+    def model(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"message": {"content": json.dumps(broken)}})
+
+    transport = httpx.MockTransport(model)
+    app.dependency_overrides[get_tutor] = lambda: Tutor(
+        httpx.Client(base_url="http://model.test", transport=transport)
+    )
+    url = f"/api/profiles/{profile_id}"
+    body = client.post(f"{url}/tutor/argue", json={"message": "Next.js first"}).json()
+    assert (body["source"], body["proposal"]) == ("model", None)
+    assert "Next.js builds on Node.js, so Node.js comes first" in body["rejected"]
+
+    graph = load_graph()
+    child_first = [graph.find("Next.js").id, graph.find("Node.js").id]
+    assert client.put(f"{url}/order", json={"order": child_first}).status_code == 422

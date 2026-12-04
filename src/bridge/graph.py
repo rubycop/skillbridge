@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
@@ -71,7 +71,7 @@ class SkillGraph:
                     ordered.setdefault(step)
         return list(ordered)
 
-    def order_violations(self, skill_ids: list[int]) -> list[tuple[int, int]]:
+    def order_violations(self, skill_ids: Sequence[int]) -> list[tuple[int, int]]:
         """(ancestor, descendant) pairs where the descendant comes first."""
         position = {skill_id: i for i, skill_id in enumerate(skill_ids)}
         return [

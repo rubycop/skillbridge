@@ -16,13 +16,24 @@ uv sync
 uv run uvicorn bridge.main:app --reload
 ```
 
-Optional LLM: install [Ollama](https://ollama.com), pull a model and point SkillBridge at it.
-No API keys are used or stored.
+Open http://127.0.0.1:8000 for the web UI, or http://127.0.0.1:8000/docs for the JSON API.
+
+### Optional: the LLM tutor
+
+The tutor explains how your known skills transfer to a new one and argues with you about the order
+of your path. It runs on a local [Ollama](https://ollama.com) server; no API keys are used or stored.
 
 ```sh
-ollama pull <model>
-BRIDGE_MODEL=<model> uv run uvicorn bridge.main:app --reload
+ollama pull qwen2.5:7b
+uv run uvicorn bridge.main:app --reload
 ```
+
+`BRIDGE_MODEL` picks another model and `BRIDGE_OLLAMA_URL` another server
+(default `http://localhost:11434`). Without a model, or when it is slow or gives an unusable answer,
+the tutor answers from the skill graph and the UI marks it "Tutor offline".
+
+Data lives in `bridge.db` (SQLite, set `BRIDGE_DB` to move it). A database created before the
+custom-order feature needs to be deleted once; there are no migrations.
 
 ## Tests
 

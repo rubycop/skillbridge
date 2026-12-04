@@ -34,6 +34,9 @@
   </p>
   {% endif %}
 
+  {% if order_changed %}<p class="notice success" role="status">New order applied.</p>{% endif %}
+  {% if order_reset %}<p class="notice success" role="status">Back to the skill graph's order.</p>{% endif %}
+
   {% if plan.missed_days %}
   <p class="notice" role="status">
     {{ plan.missed_days }} study day{{ "s" if plan.missed_days != 1 }} since your last session.
@@ -72,7 +75,15 @@
       <tr>
         <td>{{ item.name }}</td>
         <td><span class="badge {{ item.transfer }}">{{ labels[item.transfer] }}</span></td>
-        <td>{{ item.reason }}</td>
+        <td>{{ item.reason }}
+          {% if item.sessions %}
+          <button class="secondary small" hx-post="{{ base }}/tutor/notes/{{ item.skill_id }}"
+                  hx-target="#note-{{ item.skill_id }}" hx-disabled-elt="this">
+            Explain<span class="htmx-indicator"> · thinking…</span>
+          </button>
+          <div id="note-{{ item.skill_id }}" aria-live="polite"></div>
+          {% endif %}
+        </td>
         <td class="num">{{ item.sessions }}</td>
         <td>
           {% if item.skill_id in profile.added %}
@@ -107,7 +118,25 @@
 </section>
 
 <section class="card">
+  <h2>Argue about the order</h2>
+  <p class="muted">Disagree with the order? Tell the tutor. It can agree and propose a new order, but the
+    skill graph checks every proposal: a skill never comes before one it builds on.</p>
+  <form hx-post="{{ base }}/tutor/argue" hx-target="#tutor-reply" hx-disabled-elt="find button">
+    <label>Your argument
+      <textarea name="message" rows="2" required maxlength="500"
+                placeholder="e.g. I want to start with Docker, my team needs it next week"></textarea>
+    </label>
+    <button type="submit">Ask the tutor<span class="htmx-indicator"> · thinking…</span></button>
+  </form>
+  <div id="tutor-reply" aria-live="polite"></div>
+</section>
+
+<section class="card">
   <h2>Learning path</h2>
+  {% if profile.order %}
+  <p class="muted">You chose this order.
+    <button class="secondary small" hx-post="{{ base }}/order">Back to the graph's order</button></p>
+  {% endif %}
   <table>
     <thead>
       <tr><th scope="col">When</th><th scope="col">Skill</th><th scope="col">Session</th>

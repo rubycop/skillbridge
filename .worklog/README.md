@@ -166,6 +166,45 @@ The first command should list the commits for that decision. The second should s
   routes call the same services as the JSON API. Trade-off: a click re-renders a ~50-row table.
 - **Agent's role:** the agent ran the ui-consistency phase first: the repo had no pages or theme, so
   the layout is a proposal (semantic elements, one CSS file of variables), not a copied pattern.
+- **Commits:** `4598d3d`
+- **Looking back:** —
+
+### D9. The tutor explains and argues; the graph decides what is possible
+
+- **When:** day 4
+- **Area:** agent feature
+- **Context:** the agent feature must be useful with a 7B local model and must survive the model
+  being down, slow or wrong.
+- **Options considered:** free-text answers parsed with regexes; `format: json` and hope; a JSON
+  schema per answer, generated from the Pydantic model that also validates the reply.
+- **Choice:** two calls, both on demand. "Explain" gives a transfer note and a 20-minute task for one
+  gap skill. "Argue about the order" answers the user's objection and returns a recommended order.
+  Every failure (connect, timeout, HTTP error, bad JSON, schema mismatch) becomes `Offline(reason)`, and
+  a graph-only fallback answers instead, labelled "Tutor offline" with the reason. A model warm-up runs
+  at startup because a cold start (~50 s) is longer than the 30 s request timeout.
+- **Why:** the schema doubles as the validator, so there is one source of truth. With `qwen2.5:7b`
+  live tests showed the model over-applying rules ("Docker must wait for Node.js") and leaving `order`
+  null while agreeing in text. Fixes: `order` is required, and the graph computes the earliest order it
+  allows for the skills the user names and puts it in the prompt; the model only judges and explains.
+- **Agent's role:** the agent ran the live tests that exposed both model failures and changed the
+  prompt and schema; the `llm-failure-tester` subagent attacked the failure paths.
+- **Commits:** —
+- **Looking back:** —
+
+### D10. A user's order is stored, but every order is checked against the graph
+
+- **When:** day 4
+- **Area:** data, agent feature
+- **Context:** a reorder agreed with the tutor has to persist, and a model can propose anything.
+- **Options considered:** store fixed lesson positions; store a preferred skill order and re-derive.
+- **Choice:** `Profile.order` holds skill ids. `analyze_gap` sorts by it, then `graph.order` pulls any
+  ancestor back in front, so the graph has the last word. `order_problems` refuses proposals that
+  drop, add or repeat skills or break a "builds on" rule, both for model proposals and on apply.
+- **Why:** an order survives gap and goal changes (unknown skills fall in after it), and no client
+  or model can store an order that breaks prerequisites. Trade-off: the new column needs a fresh
+  `bridge.db` for databases created before day 4 (no migrations in a five-day build).
+- **Agent's role:** the agent chose and implemented this within the day-4 plan I had approved
+  ("argue order", reorder validated by the graph).
 - **Commits:** —
 - **Looking back:** —
 

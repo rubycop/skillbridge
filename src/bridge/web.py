@@ -1,6 +1,7 @@
 """HTML pages: Jinja2 templates and HTMX partials over the same services as the JSON API."""
 
 from datetime import date
+from html import escape
 from pathlib import Path
 from typing import Annotated, Any, Self
 
@@ -11,11 +12,12 @@ from pydantic import BaseModel, ValidationError, model_validator
 from sqlmodel import Session, col, select
 
 from bridge import services
-from bridge.api import ProfileDep, ViewDateDep
+from bridge.api import ProfileDep, TutorDep, ViewDateDep
 from bridge.db import SessionDep
 from bridge.graph import load_graph
-from bridge.models import GapAction, GapEdit, Profile, ProfileIn, SkillLevel
+from bridge.models import ArgueIn, GapAction, GapEdit, Profile, ProfileIn, SkillLevel
 from bridge.planner import SESSION_MINUTES, GoalKind, InvalidInputError, load_roles
+from bridge.tutor import MODEL
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.globals |= {
@@ -23,6 +25,7 @@ templates.env.globals |= {
     "role_names": list(load_roles()),
     "goal_kinds": list(GoalKind),
     "session_minutes": SESSION_MINUTES,
+    "tutor_model": MODEL,
 }
 
 router = APIRouter(include_in_schema=False)
@@ -88,6 +91,14 @@ def error_text(exc: InvalidInputError | ValidationError) -> str:
     if isinstance(exc, InvalidInputError):
         return str(exc)
     return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
+
+
+def error_fragment(message: str) -> HTMLResponse:
+    """A bare error notice, for input that only a hand-made request can send."""
+    return HTMLResponse(
+        f'<p class="notice error" role="alert">{escape(message)}</p>',
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
 
 
 def render_plan(
@@ -203,6 +214,41 @@ def undo_lesson_part(
 ) -> HTMLResponse:
     services.undo_lesson(db, profile, key, date.today())
     return render_plan(request, profile)
+
+
+@router.post("/profiles/{profile_id}/order")
+def set_order_part(
+    request: Request,
+    profile: ProfileDep,
+    db: SessionDep,
+    order: Annotated[list[int] | None, Form()] = None,  # no ids: back to the graph's order
+) -> HTMLResponse:
+    order = order or []
+    try:
+        services.set_order(db, profile, order, date.today())
+    except InvalidInputError as exc:
+        return plan_error(request, profile, str(exc))
+    return render_plan(request, profile, order_changed=bool(order), order_reset=not order)
+
+
+@router.post("/profiles/{profile_id}/tutor/notes/{skill_id}")
+def note_part(
+    request: Request, skill_id: int, profile: ProfileDep, tutor: TutorDep
+) -> HTMLResponse:
+    try:
+        note = services.explain(profile, skill_id, tutor)
+    except InvalidInputError as exc:
+        return error_fragment(str(exc))
+    return templates.TemplateResponse(request, "_note.html", {"note": note})
+
+
+@router.post("/profiles/{profile_id}/tutor/argue")
+def argue_part(
+    request: Request, profile: ProfileDep, tutor: TutorDep, data: Annotated[ArgueIn, Form()]
+) -> HTMLResponse:
+    reply = services.argue(profile, data.message, tutor)
+    context = {"reply": reply, "profile": profile}
+    return templates.TemplateResponse(request, "_order_reply.html", context)
 
 
 @router.get("/skill-row")

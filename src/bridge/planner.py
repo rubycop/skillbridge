@@ -211,15 +211,46 @@ def analyze_gap(
     *,
     added: Iterable[int] = (),
     removed: Iterable[int] = (),
+    order: Sequence[int] = (),
 ) -> list[GapItem]:
     """Every skill the goal needs, in learning order, each with its transfer class.
 
     `added` and `removed` are the user's manual edits to the gap; added skills bring their
-    ancestors along, removed ones are dropped even when the goal needs them.
+    ancestors along, removed ones are dropped even when the goal needs them. `order` is the
+    user's preferred order; skills it does not list keep their place after it, and the graph
+    has the last word, so a skill never comes before one it builds on.
     """
     removed = set(removed)
+    rank = {skill_id: i for i, skill_id in enumerate(order)}
     needed = required_skills(graph, [*goal_ids, *added])
+    needed = graph.order(sorted(needed, key=lambda skill_id: rank.get(skill_id, len(rank))))
     return [classify(graph, skill_id, levels) for skill_id in needed if skill_id not in removed]
+
+
+def path_skills(gap: Iterable[GapItem]) -> list[int]:
+    """Skills that still have lessons, in path order: the part of the path a user can reorder."""
+    return [item.skill_id for item in gap if item.sessions]
+
+
+def builds_on(graph: SkillGraph, skill_ids: Sequence[int]) -> list[tuple[int, int]]:
+    """(ancestor, descendant) pairs within the given skills."""
+    present = set(skill_ids)
+    return [(a, s) for s in skill_ids for a in graph.ancestors(s) if a in present]
+
+
+def move_first(graph: SkillGraph, path: Sequence[int], first: Iterable[int]) -> list[int]:
+    """The path with `first` moved as early as the graph allows; the rest keep their order."""
+    return graph.order([*(s for s in first if s in path), *path])
+
+
+def order_problems(graph: SkillGraph, path: Sequence[int], proposal: Sequence[int]) -> list[str]:
+    """Why a proposed order cannot be applied to the path; empty when it can."""
+    if sorted(proposal) != sorted(path):
+        return ["a new order must list exactly the skills of the current path, once each"]
+    return [
+        f"{graph[later].name} builds on {graph[first].name}, so {graph[first].name} comes first"
+        for first, later in graph.order_violations(list(proposal))
+    ]
 
 
 # --- lessons, progress, schedule ----------------------------------------------------------

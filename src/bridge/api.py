@@ -9,15 +9,20 @@ from bridge import services
 from bridge.db import SessionDep
 from bridge.graph import Skill, load_graph
 from bridge.models import (
+    ArgueIn,
     ChangeOut,
     GapEdit,
     LessonDoneOut,
+    NoteOut,
+    OrderIn,
+    OrderReplyOut,
     PlanOut,
     Profile,
     ProfileIn,
     ProfileOut,
 )
 from bridge.planner import load_roles
+from bridge.tutor import Tutor, get_tutor
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -39,6 +44,7 @@ def get_profile(profile_id: int, db: SessionDep) -> Profile:
 
 ViewDateDep = Annotated[date, Depends(view_date)]
 ProfileDep = Annotated[Profile, Depends(get_profile)]
+TutorDep = Annotated[Tutor, Depends(get_tutor)]
 
 
 @router.get("/skills")
@@ -84,3 +90,18 @@ def complete_lesson(key: str, profile: ProfileDep, db: SessionDep) -> LessonDone
 @router.delete("/profiles/{profile_id}/lessons/{key}/done")
 def undo_lesson(key: str, profile: ProfileDep, db: SessionDep) -> PlanOut:
     return PlanOut.model_validate(services.undo_lesson(db, profile, key, date.today()))
+
+
+@router.put("/profiles/{profile_id}/order")
+def set_order(data: OrderIn, profile: ProfileDep, db: SessionDep) -> PlanOut:
+    return PlanOut.model_validate(services.set_order(db, profile, data.order, date.today()))
+
+
+@router.post("/profiles/{profile_id}/tutor/notes/{skill_id}")
+def explain(skill_id: int, profile: ProfileDep, tutor: TutorDep) -> NoteOut:
+    return NoteOut.model_validate(services.explain(profile, skill_id, tutor))
+
+
+@router.post("/profiles/{profile_id}/tutor/argue")
+def argue(data: ArgueIn, profile: ProfileDep, tutor: TutorDep) -> OrderReplyOut:
+    return OrderReplyOut.model_validate(services.argue(profile, data.message, tutor))

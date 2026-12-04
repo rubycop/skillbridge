@@ -1,0 +1,269 @@
+"""The LLM tutor: explains how known skills transfer, and argues about the order of a path.
+
+This is the only module that talks to a model (a local Ollama server). Every call has a
+deterministic fallback built from the skill graph, and every answer says where it came from,
+so the UI can show "offline". The model only explains and proposes: a proposed order is
+checked against the graph before anyone can apply it.
+"""
+
+import logging
+import os
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import cache
+from typing import Annotated
+
+import httpx
+from pydantic import BaseModel, StringConstraints
+
+from bridge.graph import SkillGraph
+from bridge.planner import (
+    SESSION_MINUTES,
+    GapItem,
+    Transfer,
+    builds_on,
+    lesson_titles,
+    move_first,
+    order_problems,
+    path_skills,
+    skills_mentioned,
+)
+
+log = logging.getLogger(__name__)
+
+# Not secrets: a model name and a local URL.
+MODEL = os.environ.get("BRIDGE_MODEL", "qwen2.5:7b")
+OLLAMA_URL = os.environ.get("BRIDGE_OLLAMA_URL", "http://localhost:11434")
+TIMEOUT = httpx.Timeout(30.0, connect=2.0)  # a warm 7B model answers in ~6 s
+MAX_TEXT = 1000
+MAX_MESSAGE = 500
+
+SYSTEM = (
+    "You are a concise, friendly programming tutor for experienced developers. "
+    "Plain text inside JSON string fields, no markdown. Never invent skills that are not listed."
+)
+
+
+class Source(StrEnum):
+    MODEL = "model"
+    OFFLINE = "offline"
+
+
+class TutorOfflineError(Exception):
+    """The model gave no usable answer; the message says why, for the UI badge."""
+
+
+# --- what the model must return: sent as the JSON schema and used to check the answer ------
+
+
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TEXT)]
+
+
+class NoteAnswer(BaseModel):
+    note: Text
+    task: Text
+
+
+class OrderAnswer(BaseModel):
+    reply: Text
+    order: list[str]  # every path skill by name, in the order the tutor recommends
+
+
+# --- what the tutor gives back -------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Note:
+    skill_id: int
+    skill: str
+    text: str
+    task: str
+    source: Source
+    why_offline: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OrderReply:
+    reply: str
+    proposal: tuple[int, ...] | None  # a valid new order of the path, or None to keep it
+    proposal_names: tuple[str, ...]
+    source: Source
+    why_offline: str | None = None
+    rejected: tuple[str, ...] = ()  # why the model's own proposal was refused
+
+
+@dataclass(frozen=True, slots=True)
+class Tutor:
+    client: httpx.Client
+    model: str = MODEL
+
+    def ask[T: BaseModel](self, answer: type[T], prompt: str) -> T:
+        """One chat turn whose reply must match `answer`'s schema. Raises TutorOfflineError."""
+        body = {
+            "model": self.model,
+            "stream": False,
+            "format": answer.model_json_schema(),
+            "keep_alive": "30m",
+            "options": {"temperature": 0.2},
+            "messages": [
+                {"role": "system", "content": SYSTEM},
+                {"role": "user", "content": prompt},
+            ],
+        }
+        try:
+            response = self.client.post("/api/chat", json=body)
+            response.raise_for_status()
+            return answer.model_validate_json(response.json()["message"]["content"])
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise TutorOfflineError("the model server is not reachable") from exc
+        except httpx.TimeoutException as exc:
+            raise TutorOfflineError("the model took too long to answer") from exc
+        except httpx.HTTPStatusError as exc:
+            raise TutorOfflineError(
+                f"the model server answered {exc.response.status_code}"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise TutorOfflineError("the request to the model server failed") from exc
+        # Bad JSON or wrong shape; RecursionError: absurdly nested JSON in the body.
+        except (ValueError, KeyError, TypeError, RecursionError) as exc:
+            raise TutorOfflineError("the model's answer was not usable") from exc
+
+    def warm_up(self) -> None:
+        """Load the model into memory so the first real question is not a cold start."""
+        try:
+            self.client.post(
+                "/api/generate", json={"model": self.model, "keep_alive": "30m"}, timeout=120
+            )
+        except httpx.HTTPError as exc:
+            log.info("tutor warm-up skipped: %s", type(exc).__name__)
+
+    def transfer_note(self, graph: SkillGraph, item: GapItem, levels: Mapping[int, int]) -> Note:
+        known = ", ".join(f"{graph[s].name} (level {lvl})" for s, lvl in levels.items()) or "none"
+        prompt = (
+            f"Skill to learn: {item.name}.\n"
+            f"Plan: {item.sessions} sessions of {SESSION_MINUTES} minutes. Reason: {item.reason}\n"
+            f"Skills the developer has, levels 1-5: {known}.\n"
+            "Write `note`: two or three sentences on what carries over from what they know "
+            f"and the main differences to watch in {item.name}. "
+            f"Write `task`: one concrete exercise that fits in {SESSION_MINUTES} minutes."
+        )
+        try:
+            answer = self.ask(NoteAnswer, prompt)
+        except TutorOfflineError as exc:
+            log.warning("tutor note offline: %s", exc)
+            return fallback_note(graph, item, why_offline=str(exc))
+        return Note(item.skill_id, item.name, answer.note, answer.task, Source.MODEL)
+
+    def argue(self, graph: SkillGraph, gap: Sequence[GapItem], message: str) -> OrderReply:
+        path = path_skills(gap)
+        message = message.strip()[:MAX_MESSAGE]
+        rules = "; ".join(
+            f"{graph[d].name} builds on {graph[a].name}" for a, d in builds_on(graph, path)
+        )
+        # The graph, not the model, works out what is possible; the model argues about it.
+        wanted = [s for s in skills_mentioned(graph, message) if s in path]
+        allowed = move_first(graph, path, wanted)
+        option = f"The earliest order the graph allows for what they ask: {_names(graph, allowed)}."
+        prompt = (
+            f"The developer's learning path, in order: {_names(graph, path)}.\n"
+            f"Hard rules from the skill graph (and only these): {rules or 'none'}.\n"
+            f"The developer says: {message!r}\n"
+            f"{option if allowed != path else ''}\n"
+            "Agree when their reason is sound and the graph allows it; otherwise defend the "
+            "current order and name the rule. "
+            "Write `reply`: two to four sentences to the developer. "
+            "Set `order` to the order you recommend: all the same skill names, each once."
+        )
+        try:
+            answer = self.ask(OrderAnswer, prompt)
+        except TutorOfflineError as exc:
+            log.warning("tutor argue offline: %s", exc)
+            return fallback_argue(graph, gap, message, why_offline=str(exc))
+        return checked_reply(graph, path, answer)
+
+
+def checked_reply(graph: SkillGraph, path: list[int], answer: OrderAnswer) -> OrderReply:
+    """The model's reply, with its proposed order kept only if the graph allows it."""
+    ids = {name: skill.id for name in answer.order if (skill := graph.find(name))}
+    if unknown := [name for name in answer.order if name not in ids]:
+        problems = [f"unknown skills in the proposal: {', '.join(unknown)}"]
+    else:
+        proposal = [ids[name] for name in answer.order]
+        if not (problems := order_problems(graph, path, proposal)):
+            return _proposal(answer.reply, graph, path, proposal, Source.MODEL)
+    return OrderReply(answer.reply, None, (), Source.MODEL, rejected=tuple(problems))
+
+
+def _proposal(
+    reply: str,
+    graph: SkillGraph,
+    path: list[int],
+    proposal: list[int],
+    source: Source,
+    why_offline: str | None = None,
+) -> OrderReply:
+    if proposal == path:
+        return OrderReply(reply, None, (), source, why_offline)
+    names = tuple(graph[s].name for s in proposal)
+    return OrderReply(reply, tuple(proposal), names, source, why_offline)
+
+
+# --- deterministic fallbacks: always available, built only from the graph ------------------
+
+
+def fallback_note(graph: SkillGraph, item: GapItem, *, why_offline: str | None = None) -> Note:
+    match item.transfer, item.bridge_from:
+        case Transfer.SHORT, int(bridge):
+            hint = (
+                f"Take one small thing you have built with {graph[bridge].name} "
+                f"and map each part onto {item.name}."
+            )
+        case Transfer.SHORT, None:
+            hint = "Skim what changed since you last used it, then write one small example."
+        case _:
+            hint = "Go through the official getting-started guide in short steps."
+    first_lesson = lesson_titles(graph, item)[0] if item.sessions else "Nothing to do"
+    task = f"{first_lesson}: spend {SESSION_MINUTES} minutes and write down three takeaways."
+    return Note(
+        item.skill_id, item.name, f"{item.reason} {hint}", task, Source.OFFLINE, why_offline
+    )
+
+
+def fallback_argue(
+    graph: SkillGraph, gap: Sequence[GapItem], message: str, *, why_offline: str | None = None
+) -> OrderReply:
+    """Move the skills the message names as early as the graph allows, and say why."""
+    path = path_skills(gap)
+    wanted = [s for s in skills_mentioned(graph, message) if s in path]
+    if not wanted:
+        rules = [f"{graph[d].name} builds on {graph[a].name}" for a, d in builds_on(graph, path)]
+        reply = (
+            "Each skill comes after the skills it builds on"
+            + (f" ({'; '.join(rules)})" if rules else "")
+            + ". Name a skill from your path to move it earlier."
+        )
+        return OrderReply(reply, None, (), Source.OFFLINE, why_offline)
+    proposal = move_first(graph, path, wanted)
+    names = _names(graph, wanted)
+    blockers = _names(
+        graph, sorted({a for a, d in builds_on(graph, path) if d in wanted and a not in wanted})
+    )
+    it, comes, builds = ("they", "come", "build") if len(wanted) > 1 else ("it", "comes", "builds")
+    if proposal == path:
+        reply = f"{names} already {comes} as early as {it} can."
+    else:
+        reply = f"Moved {names} as early as the skill graph allows."
+    if blockers:
+        reply += f" {it.capitalize()} still {comes} after {blockers}, which {it} {builds} on."
+    return _proposal(reply, graph, path, proposal, Source.OFFLINE, why_offline)
+
+
+@cache
+def get_tutor() -> Tutor:
+    """One shared client per process; tests override this dependency."""
+    return Tutor(httpx.Client(base_url=OLLAMA_URL, timeout=TIMEOUT))
+
+
+def _names(graph: SkillGraph, skill_ids: Sequence[int]) -> str:
+    return ", ".join(graph[s].name for s in skill_ids)

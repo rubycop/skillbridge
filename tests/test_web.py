@@ -1,6 +1,11 @@
+import json
 import re
 
+import httpx
 import pytest
+
+from bridge.main import app
+from bridge.tutor import Tutor, get_tutor
 
 FORM = {
     "name": "Demo",
@@ -90,3 +95,55 @@ def test_web_edit_keeps_years_set_through_the_api(client, page_url):
     )
     page = client.get(page_url).text
     assert 'name="years" value="3.0"' in page
+
+
+def test_argue_offline_then_apply_and_reset_the_order(client, page_url):
+    data = {"skill": "Docker", "action": "add"}
+    client.post(f"{page_url}/gap", data=data)
+
+    note = client.post(f"{page_url}/tutor/notes/{13}").text  # Docker
+    assert "Tutor offline" in note
+    assert "not reachable" in note
+
+    empty = client.post(f"{page_url}/tutor/argue", data={"message": ""})
+    assert empty.status_code == 422
+    assert empty.text.startswith('<p class="notice error"')
+
+    reply = client.post(f"{page_url}/tutor/argue", data={"message": "Docker first please"}).text
+    assert "Tutor offline" in reply
+    order = re.findall(r'name="order" value="(\d+)"', reply)
+    assert order[0] == "13"
+
+    applied = client.post(f"{page_url}/order", data={"order": order}).text
+    assert "New order applied." in applied
+    assert re.search(r"Docker.*Map what you know", applied, re.S)  # Docker before React.js
+
+    bad = client.post(f"{page_url}/order", data={"order": order[:1]})  # React.js left out
+    assert bad.status_code == 422
+    assert "exactly the skills of the current path" in bad.text
+
+    reset = client.post(f"{page_url}/order").text
+    assert "Back to the skill graph" in reset
+
+
+def test_model_text_is_escaped_in_the_tutor_fragments(client, page_url):
+    script = "<script>alert(1)</script>"
+    content = {"note": script, "task": script, "reply": script, "order": [script]}
+
+    def model(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"message": {"content": json.dumps(content)}})
+
+    transport = httpx.MockTransport(model)
+    app.dependency_overrides[get_tutor] = lambda: Tutor(
+        httpx.Client(base_url="http://model.test", transport=transport)
+    )
+    note = client.post(f"{page_url}/tutor/notes/{13}")  # Docker is not on the path
+    assert script not in note.text
+    react = re.search(r"/tutor/notes/(\d+)", client.get(page_url).text).group(1)
+    for html in (
+        client.post(f"{page_url}/tutor/notes/{react}").text,
+        client.post(f"{page_url}/tutor/argue", data={"message": "React.js first"}).text,
+    ):
+        assert "Tutor ·" in html  # the model answered
+        assert script not in html
+        assert "&lt;script&gt;" in html
