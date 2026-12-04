@@ -1,0 +1,141 @@
+{# The #plan region: swapped whole by every HTMX action on the profile page. #}
+{% set base = "/profiles/%d" % profile.id %}
+{% set labels = {"full": "Learn", "short": "Bridge", "skip": "Known"} %}
+{% set next = plan.progress.next %}
+
+<section class="card">
+  <h1>{{ profile.name }}</h1>
+  <p class="muted">Goal ({{ profile.goal_kind }}): {{ profile.goal_value }}</p>
+
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+
+  {% if diff %}
+  <div class="notice" role="status">
+    {% if diff.changed %}
+      <strong>Your path changed.</strong>
+      {% if diff.added %}Added: {{ diff.added | join(", ") }}.{% endif %}
+      {% if diff.removed %}Removed: {{ diff.removed | join(", ") }}.{% endif %}
+      {% if diff.reshaped %}Reshaped: {{ diff.reshaped | join(", ") }}.{% endif %}
+      {% if diff.lost_done %}
+        {{ diff.lost_done }} finished session{{ "s" if diff.lost_done != 1 }} no longer in the path.
+      {% else %}
+        All finished sessions still count.
+      {% endif %}
+    {% else %}
+      Nothing in your path changed.
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if completed %}
+  <p class="notice success" role="status">
+    Done: {{ completed.skill_name }}, session {{ completed.number }} of {{ completed.total }}.
+    {% if skill_finished %}<strong>{{ completed.skill_name }} is finished.</strong>{% endif %}
+  </p>
+  {% endif %}
+
+  {% if plan.missed_days %}
+  <p class="notice" role="status">
+    {{ plan.missed_days }} study day{{ "s" if plan.missed_days != 1 }} since your last session.
+    No backlog: the plan simply restarts from today.
+  </p>
+  {% endif %}
+
+  <div class="progress">
+    <progress value="{{ plan.progress.done }}" max="{{ plan.progress.total or 1 }}"></progress>
+    <span>{{ plan.progress.done }} of {{ plan.progress.total }} sessions · {{ plan.progress.percent }}%
+      · about {{ (plan.progress.minutes_left / 60) | round(1) }} h left</span>
+  </div>
+</section>
+
+<section class="card today">
+  <h2>Today</h2>
+  {% if next %}
+    <p class="muted">{{ on.strftime("%A, %d %b %Y") }} · {{ session_minutes }} minutes</p>
+    <p class="lesson-title">{{ next.skill_name }} — {{ next.title }}</p>
+    <p class="muted">Session {{ next.number }} of {{ next.total }} for this skill</p>
+    <button hx-post="{{ base }}/lessons/{{ next.key }}/done">Mark as done</button>
+  {% else %}
+    <p class="lesson-title">Path complete. Pick a new goal above.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Gap analysis</h2>
+  <table>
+    <thead>
+      <tr><th scope="col">Skill</th><th scope="col">Plan</th><th scope="col">Why</th>
+        <th scope="col" class="num">Sessions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+    </thead>
+    <tbody>
+      {% for item in plan.gap %}
+      <tr>
+        <td>{{ item.name }}</td>
+        <td><span class="badge {{ item.transfer }}">{{ labels[item.transfer] }}</span></td>
+        <td>{{ item.reason }}</td>
+        <td class="num">{{ item.sessions }}</td>
+        <td>
+          {% if item.skill_id in profile.added %}
+          <button class="secondary small" hx-post="{{ base }}/gap"
+                  hx-vals='{{ {"skill": item.name, "action": "reset"} | tojson }}'>Undo add</button>
+          {% else %}
+          <button class="secondary small" hx-post="{{ base }}/gap"
+                  hx-vals='{{ {"skill": item.name, "action": "remove"} | tojson }}'>Remove</button>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if removed %}
+  <p class="muted">Removed by you:
+    {% for name in removed %}
+    <button class="secondary small" hx-post="{{ base }}/gap"
+            hx-vals='{{ {"skill": name, "action": "reset"} | tojson }}'>Restore {{ name }}</button>
+    {% endfor %}
+  </p>
+  {% endif %}
+
+  <form class="inline-form" hx-post="{{ base }}/gap">
+    <input type="hidden" name="action" value="add">
+    <label>Add a skill to the gap
+      <input name="skill" list="skill-names" required placeholder="e.g. Docker">
+    </label>
+    <button type="submit" class="secondary">Add</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Learning path</h2>
+  <table>
+    <thead>
+      <tr><th scope="col">When</th><th scope="col">Skill</th><th scope="col">Session</th>
+        <th scope="col"><span class="visually-hidden">Status</span></th></tr>
+    </thead>
+    <tbody>
+      {% for lesson in plan.lessons %}
+      {% set is_done = lesson.key in plan.done %}
+      <tr class="{{ 'done' if is_done }}{{ ' next' if next and lesson.key == next.key }}">
+        <td>{{ dates[lesson.key].strftime("%a %d %b") if lesson.key in dates else "done" }}</td>
+        <td>{{ lesson.skill_name }} <span class="muted">{{ lesson.number }}/{{ lesson.total }}</span></td>
+        <td>{{ lesson.title }}</td>
+        <td>
+          {% if is_done %}
+          <button class="secondary small" hx-post="{{ base }}/lessons/{{ lesson.key }}/undo">Undo</button>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4">Nothing to learn: you already know everything this goal needs.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <form class="inline-form" hx-get="{{ base }}/plan">
+    <label>Preview the plan as of
+      <input type="date" name="today" value="{{ on.isoformat() }}" required>
+    </label>
+    <button type="submit" class="secondary">Show</button>
+  </form>
+</section>

@@ -114,7 +114,7 @@ The first command should list the commits for that decision. The second should s
   Trade-off: skills outside a family get no lateral credit until someone adds them.
 - **Agent's role:** the agent caught the problem in its own test, proposed the options and wrote the
   file; I accepted families over LLM-decided transfer to keep D4's "LLM explains, never decides".
-- **Commits:** —
+- **Commits:** `0cbeb1a`
 - **Looking back:** —
 
 ### D6. The schedule is recomputed from today; missed days never become backlog
@@ -129,7 +129,7 @@ The first command should list the commits for that decision. The second should s
 - **Why:** no overdue state to keep in sync, and a change of goal or gap needs no rescheduling step.
   Trade-off: no "deadline" view; one lesson per day is fixed for now.
 - **Agent's role:** the agent proposed both; I chose recompute.
-- **Commits:** —
+- **Commits:** `0cbeb1a`
 - **Looking back:** —
 
 ### D7. Lesson keys encode their content; only reads accept a client date
@@ -148,6 +148,24 @@ The first command should list the commits for that decision. The second should s
   gains a related skill loses ticks on lessons that changed, which is the truthful outcome.
 - **Agent's role:** the reviewer subagent reported 8 findings; the main agent applied all 8 and added
   tests for both bugs.
+- **Commits:** `0cbeb1a`
+- **Looking back:** —
+
+### D8. One HTMX-swapped plan region; a plain form only to create a profile
+
+- **When:** day 3
+- **Area:** interface
+- **Context:** gap edits, ticking a lesson, a goal change and a date preview all change the same
+  plan: progress, today's session, the gap table, the dated path and the diff notice.
+- **Options considered:** one fragment per widget with out-of-band swaps; re-render the whole page
+  on every action; one `#plan` fragment that every action on the profile page swaps whole.
+- **Choice:** every action returns `_plan.html`; the full page includes the same template. Creating a
+  profile is a plain POST + 303 redirect, so it works without JavaScript. Input errors come back as 422
+  with the fragment, and an `htmx-config` meta tag lets htmx swap 422. htmx 2.0.11 is vendored.
+- **Why:** one template, one render function, no state that can drift between widgets, and the web
+  routes call the same services as the JSON API. Trade-off: a click re-renders a ~50-row table.
+- **Agent's role:** the agent ran the ui-consistency phase first: the repo had no pages or theme, so
+  the layout is a proposal (semantic elements, one CSS file of variables), not a copied pattern.
 - **Commits:** —
 - **Looking back:** —
 

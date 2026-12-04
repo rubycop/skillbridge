@@ -1,0 +1,9 @@
+<div class="skill-row">
+  <input type="hidden" name="years" value="{{ years }}">
+  <input name="skill" list="skill-names" value="{{ name }}" placeholder="Skill, e.g. Vue.js" aria-label="Skill">
+  <select name="level" aria-label="Level">
+    {% for value, label in [(1, "1 · tried it"), (2, "2 · basics"), (3, "3 · solid"), (4, "4 · strong"), (5, "5 · expert")] %}
+    <option value="{{ value }}" {{ "selected" if value == level }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+</div>

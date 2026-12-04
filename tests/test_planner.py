@@ -135,6 +135,7 @@ def test_progress_reports_next_and_finished_skills(graph):
     state = progress(lessons, done)
     assert state.done == 6
     assert state.percent == 50
+    assert state.minutes_left == 6 * 20
     assert state.next == lessons[6]
     assert state.finished_skills == (sid(graph, "JavaScript"),)
     assert progress(lessons, {lesson.key for lesson in lessons}).next is None

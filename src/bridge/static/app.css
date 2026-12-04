@@ -1,0 +1,95 @@
+/* SkillBridge theme: every colour and spacing value lives in these variables. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1d2330;
+  --muted: #5b6475;
+  --border: #d9dde5;
+  --accent: #2456d6;
+  --accent-text: #ffffff;
+  --success-bg: #e3f4e8;
+  --success: #1d6b38;
+  --warn-bg: #fff4d6;
+  --error-bg: #fde4e4;
+  --error: #a3221f;
+  --full: #e8ecf7;
+  --short: #dff1ff;
+  --skip: #eceff3;
+  --space: 0.5rem;
+  --radius: 8px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+}
+
+body { margin: 0; }
+main { max-width: 60rem; margin: 0 auto; padding: calc(var(--space) * 3) calc(var(--space) * 2); }
+
+.site {
+  display: flex; gap: calc(var(--space) * 2); align-items: baseline; flex-wrap: wrap;
+  padding: calc(var(--space) * 2) calc(var(--space) * 3);
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.brand { font-weight: 700; font-size: 1.2rem; color: var(--accent); text-decoration: none; }
+.tagline, .muted { color: var(--muted); }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: calc(var(--space) * 3); margin-bottom: calc(var(--space) * 3);
+}
+h1, h2 { margin: 0 0 var(--space); line-height: 1.2; }
+summary { cursor: pointer; font-weight: 600; }
+
+label { display: block; margin-bottom: calc(var(--space) * 2); font-weight: 600; }
+label.inline { display: inline-flex; gap: var(--space); margin-right: calc(var(--space) * 3); font-weight: 400; }
+input, select {
+  font: inherit; padding: var(--space); border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text);
+}
+label > input { display: block; width: 100%; box-sizing: border-box; margin-top: calc(var(--space) / 2); font-weight: 400; }
+fieldset { border: 1px solid var(--border); border-radius: var(--radius); margin: 0 0 calc(var(--space) * 2); }
+.skill-row { display: flex; gap: var(--space); margin-bottom: var(--space); }
+.skill-row input { flex: 1; }
+.goal-kinds { margin-bottom: var(--space); }
+
+button {
+  font: inherit; cursor: pointer; padding: var(--space) calc(var(--space) * 2);
+  border: 1px solid var(--accent); border-radius: var(--radius);
+  background: var(--accent); color: var(--accent-text);
+}
+button.secondary { background: var(--surface); color: var(--accent); }
+button.small { padding: calc(var(--space) / 2) var(--space); font-size: 0.875rem; }
+button:hover { filter: brightness(0.92); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.inline-form { display: flex; gap: var(--space); align-items: flex-end; margin-top: calc(var(--space) * 2); }
+.inline-form label { flex: 1; margin: 0; }
+
+.notice { padding: var(--space) calc(var(--space) * 2); border-radius: var(--radius); background: var(--warn-bg); }
+.notice.success { background: var(--success-bg); color: var(--success); }
+.notice.error { background: var(--error-bg); color: var(--error); }
+
+.progress { display: flex; gap: calc(var(--space) * 2); align-items: center; flex-wrap: wrap; }
+progress { flex: 1; min-width: 12rem; height: 1rem; accent-color: var(--accent); }
+
+.today { border-left: 6px solid var(--accent); }
+.lesson-title { font-size: 1.25rem; font-weight: 600; margin: var(--space) 0; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: var(--space); border-bottom: 1px solid var(--border); vertical-align: top; }
+.num { text-align: right; }
+tr.done td { color: var(--muted); text-decoration: line-through; }
+tr.done td:last-child { text-decoration: none; }
+tr.next { background: var(--short); }
+
+.badge { display: inline-block; padding: 0 var(--space); border-radius: var(--radius); font-size: 0.875rem; font-weight: 600; }
+.badge.full { background: var(--full); }
+.badge.short { background: var(--short); }
+.badge.skip { background: var(--skip); color: var(--muted); }
+
+.profiles { padding-left: calc(var(--space) * 3); }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}

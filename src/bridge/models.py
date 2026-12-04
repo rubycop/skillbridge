@@ -92,6 +92,7 @@ class ProgressOut(Out):
     done: int
     total: int
     percent: int
+    minutes_left: int
     next: LessonOut | None
     finished_skills: list[int]
 

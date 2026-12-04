@@ -1,0 +1,32 @@
+{# Shared by the create form (home) and the edit form (profile). Expects `form`. #}
+<label>Name
+  <input name="name" value="{{ form.name }}" required maxlength="80">
+</label>
+
+<fieldset>
+  <legend>Your skills</legend>
+  <div id="skill-rows">
+    {% for name, level, years in form.rows() or [("", 3, 0)] %}
+      {% include "_skill_row.html" %}
+    {% endfor %}
+  </div>
+  <button type="button" class="secondary" hx-get="/skill-row" hx-target="#skill-rows" hx-swap="beforeend">
+    + Add a skill
+  </button>
+</fieldset>
+
+<fieldset>
+  <legend>Your goal</legend>
+  <div class="goal-kinds">
+    {% for kind in goal_kinds %}
+    <label class="inline">
+      <input type="radio" name="goal_kind" value="{{ kind }}" {{ "checked" if kind == form.goal_kind }}>
+      {{ {"role": "A role", "stack": "A new stack", "project": "A project"}[kind] }}
+    </label>
+    {% endfor %}
+  </div>
+  <label>A role, one technology, or a short project description
+    <input name="goal_value" list="goal-options" value="{{ form.goal_value }}" required maxlength="2000"
+           placeholder="e.g. Backend developer (Python), or Next.js, or A Next.js shop on PostgreSQL">
+  </label>
+</fieldset>

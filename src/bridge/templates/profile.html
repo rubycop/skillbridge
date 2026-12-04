@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}{{ profile.name }} · SkillBridge{% endblock %}
+
+{% block main %}
+<details class="card">
+  <summary>Edit skills and goal</summary>
+  <form hx-post="/profiles/{{ profile.id }}/edit" hx-target="#plan">
+    {% include "_profile_fields.html" %}
+    <button type="submit">Update my path</button>
+  </form>
+</details>
+
+<div id="plan" hx-target="this">{# every action inside swaps this region #}
+  {% include "_plan.html" %}
+</div>
+{% endblock %}

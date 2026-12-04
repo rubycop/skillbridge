@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# 422 carries a form or input error in the swapped fragment, so it is swapped like a 200. #}
+  <meta name="htmx-config" content='{"responseHandling": [
+    {"code": "204", "swap": false},
+    {"code": "[23]..", "swap": true},
+    {"code": "422", "swap": true},
+    {"code": "[45]..", "swap": false, "error": true},
+    {"code": "...", "swap": false}]}'>
+  <title>{% block title %}SkillBridge{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+  <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
+</head>
+<body>
+  <header class="site">
+    <a href="/" class="brand">SkillBridge</a>
+    <span class="tagline">transfer-aware learning paths in {{ session_minutes }}-minute sessions</span>
+  </header>
+  <main>
+    {% block main %}{% endblock %}
+  </main>
+  <datalist id="skill-names">
+    {% for name in skill_names %}<option value="{{ name }}">{% endfor %}
+  </datalist>
+  <datalist id="goal-options">
+    {% for name in role_names %}<option value="{{ name }}">{% endfor %}
+    {% for name in skill_names %}<option value="{{ name }}">{% endfor %}
+  </datalist>
+</body>
+</html>

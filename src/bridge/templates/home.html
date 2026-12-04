@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block main %}
+<section class="card">
+  <h1>Where are you going next?</h1>
+  <p class="muted">
+    Tell SkillBridge what you already know and where you want to go. It skips what you know,
+    bridges from neighbouring technologies, and cuts the rest into {{ session_minutes }}-minute sessions.
+  </p>
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/profiles">
+    {% include "_profile_fields.html" %}
+    <button type="submit">Build my path</button>
+  </form>
+</section>
+
+{% if profiles %}
+<section class="card">
+  <h2>Saved profiles</h2>
+  <ul class="profiles">
+    {% for profile in profiles %}
+    <li><a href="/profiles/{{ profile.id }}">{{ profile.name }}</a>
+      <span class="muted">→ {{ profile.goal_value | truncate(60) }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

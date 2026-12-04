@@ -89,6 +89,10 @@ class Progress:
     def percent(self) -> int:
         return round(100 * self.done / self.total) if self.total else 100
 
+    @property
+    def minutes_left(self) -> int:
+        return (self.total - self.done) * SESSION_MINUTES
+
 
 @dataclass(frozen=True, slots=True)
 class PathDiff:
