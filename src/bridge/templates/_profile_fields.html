@@ -1,32 +1,79 @@
 {# Shared by the create form (home) and the edit form (profile). Expects `form`. #}
-<label>Name
-  <input name="name" value="{{ form.name }}" required maxlength="80">
-</label>
-
-<fieldset>
+{% from "_ui.html" import icon, steps %}
+<section data-profile-step="0">
+  {{ steps(1, "Your starting point") }}
+  <div class="intro">
+    {{ icon("art-skills", "hero-art") }}
+    <h2 tabindex="-1">Your starting point</h2>
+    <p>Name this profile and add the skills you already have.</p>
+  </div>
+  <label>What should we call this profile?
+    <input name="name" value="{{ form.name }}" required maxlength="80" autocomplete="nickname" placeholder="My learning path">
+  </label>
+  <fieldset>
   <legend>Your skills</legend>
   <div id="skill-rows">
-    {% for name, level, years in form.rows() or [("", 3, 0)] %}
+    {% for name, level in form.rows() or [("", 3)] %}
       {% include "_skill_row.html" %}
     {% endfor %}
   </div>
-  <button type="button" class="secondary" hx-get="/skill-row" hx-target="#skill-rows" hx-swap="beforeend">
-    + Add a skill
+  <button type="button" class="secondary small" hx-get="/skill-row" hx-target="#skill-rows" hx-swap="beforeend">
+    {{ icon("i-plus") }}Add a skill
   </button>
-</fieldset>
+  </fieldset>
+  <p class="helper">1 Tried it · 2 Basics · 3 Solid · 4 Strong · 5 Expert<br>At level {{ solid_level }} and above, a skill counts as known.</p>
+  <div class="bottom-actions wizard-only" hidden><button type="button" data-step="1">Your goal{{ icon("i-arrow") }}</button></div>
+</section>
 
-<fieldset>
+<section data-profile-step="1">
+  {{ steps(2, "Your goal") }}
+  <div class="intro">
+    {{ icon("art-goal", "hero-art") }}
+    <h2 tabindex="-1">Your goal</h2>
+    <p>A role, one technology, or something you want to build.</p>
+  </div>
+  <fieldset>
   <legend>Your goal</legend>
   <div class="goal-kinds">
     {% for kind in goal_kinds %}
-    <label class="inline">
+    {% set title, subtitle, glyph = {
+      "role": ("Role", "Aim for a job, e.g. DevOps", "i-briefcase"),
+      "stack": ("Tech stack", "Learn a specific technology", "i-stack"),
+      "project": ("Project", "Describe what you want to build", "i-code")
+    }[kind] %}
+    <label class="choice">
       <input type="radio" name="goal_kind" value="{{ kind }}" {{ "checked" if kind == form.goal_kind }}>
-      {{ {"role": "A role", "stack": "A new stack", "project": "A project"}[kind] }}
+      <span class="tile">{{ icon(glyph) }}</span>
+      <span class="choice-copy"><strong>{{ title }}</strong><small title="{{ subtitle }}">{{ subtitle }}</small></span>
+      <span class="goal-check" aria-hidden="true">{{ icon("i-check") }}</span>
     </label>
     {% endfor %}
   </div>
-  <label>A role, one technology, or a short project description
+  {% set goal_error_id = "goal-error-" ~ skill_row_id() %}
+  <label><span data-goal-label>{{ 'Choose desired role' if form.goal_kind == 'role' else 'What do you want to learn or build?' }}</span>
     <input name="goal_value" list="goal-options" value="{{ form.goal_value }}" required maxlength="2000"
-           placeholder="e.g. Backend developer (Python), or Next.js, or A Next.js shop on PostgreSQL">
+           placeholder="Search or type a goal" aria-describedby="{{ goal_error_id }}">
   </label>
-</fieldset>
+  <p class="field-error" id="{{ goal_error_id }}" aria-live="polite" hidden></p>
+  <div data-role-choices hidden>
+    <h3>Popular roles</h3>
+    <div class="choices" role="group" aria-label="Target role">
+      {% for role in popular_roles %}
+      <button type="button" class="choice-row" data-role="{{ role }}" aria-pressed="{{ 'true' if form.goal_kind == 'role' and form.goal_value == role else 'false' }}">
+        <span class="tile">{{ icon(["i-server", "i-grid", "i-stack", "i-cloud", "i-spark", "i-code", "i-shield"][loop.index0]) }}</span>
+        <span class="choice-copy"><strong>{{ role }}</strong><small>Explore this direction</small></span>
+        <span class="arrow-box">{{ icon("i-arrow") }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+  {% for role, names in role_skills.items() %}
+  <div class="role-requirements" data-role-skills="{{ role }}" {{ 'hidden' if form.goal_kind != 'role' or form.goal_value != role }}>
+    <p class="helper">Skills this role needs</p>
+    <ul class="chip-list">{% for name in names %}<li class="chip">{{ name }}</li>{% endfor %}</ul>
+  </div>
+  {% endfor %}
+  </fieldset>
+  <div class="hint-box"><h3>A shorter route, built on your skills</h3><p>You’ll focus on the differences, instead of repeating the basics you already know.</p></div>
+  <p class="helper">{{ session_minutes }} minutes on weekdays. Your skills and goal stay editable after setup.</p>
+</section>

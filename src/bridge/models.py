@@ -29,7 +29,6 @@ class ProfileSkill(SQLModel, table=True):
     profile_id: int = Field(foreign_key="profile.id", primary_key=True, ondelete="CASCADE")
     skill_id: int = Field(primary_key=True)
     level: int
-    years: float = 0
 
 
 class Completion(SQLModel, table=True):
@@ -44,7 +43,6 @@ class Completion(SQLModel, table=True):
 class SkillLevel(SQLModel):
     skill_id: int
     level: int = Field(ge=1, le=5)
-    years: float = Field(default=0, ge=0, le=60)
 
 
 class ProfileIn(SQLModel):
@@ -127,7 +125,6 @@ class PathDiffOut(Out):
 class SkillLevelOut(Out):
     skill_id: int
     level: int
-    years: float
 
 
 class ProfileOut(Out):

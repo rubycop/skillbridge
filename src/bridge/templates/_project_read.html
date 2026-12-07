@@ -1,6 +1,6 @@
-{% include "_source.html" %}
-<div class="tutor">
-  <p>{{ reply.reply }}</p>
+<div class="tutor-answer {{ 'fallback-answer' if reply.source != 'model' }}">
+  {% include "_source.html" %}
+  <p class="tutor-text">{{ reply.reply }}</p>
   {% if reply.names %}
   <p>
     {% for name in reply.names %}

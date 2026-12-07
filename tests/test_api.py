@@ -3,15 +3,18 @@ from datetime import date, timedelta
 
 import httpx
 import pytest
+from sqlmodel import select
 
-from bridge.graph import load_graph
+from bridge import services
+from bridge.data import load_graph
 from bridge.main import app
+from bridge.models import Completion, Profile, ProfileSkill
 from bridge.planner import missed_days
 from bridge.tutor import Tutor, get_tutor
 
 PROFILE = {
     "name": "Demo",
-    "skills": [{"skill_id": 10, "level": 4, "years": 3}, {"skill_id": 7, "level": 4}],  # Vue, JS
+    "skills": [{"skill_id": 10, "level": 4}, {"skill_id": 7, "level": 4}],  # Vue, JS
     "goal_kind": "stack",
     "goal_value": "Next.js",
 }
@@ -28,6 +31,85 @@ def test_profile_round_trip(client, profile_id):
     body = client.get(f"/api/profiles/{profile_id}").json()
     assert body["goal_value"] == "Next.js"
     assert {s["skill_id"] for s in body["skills"]} == {7, 10}
+    assert all(set(skill) == {"skill_id", "level"} for skill in body["skills"])
+
+
+def test_legacy_years_are_ignored_on_create_and_update(client):
+    response = client.post(
+        "/api/profiles",
+        json={**PROFILE, "skills": [{"skill_id": 10, "level": 4, "years": 3}]},
+    )
+    assert response.status_code == 201
+    assert response.json()["skills"] == [{"skill_id": 10, "level": 4}]
+    url = f"/api/profiles/{response.json()['id']}"
+    response = client.put(
+        url, json={**PROFILE, "skills": [{"skill_id": 10, "level": 5, "years": 12}]}
+    )
+    assert response.status_code == 200
+    assert client.get(url).json()["skills"] == [{"skill_id": 10, "level": 5}]
+
+
+def test_api_skill_schemas_have_no_years(client):
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    for name in ("SkillLevel", "SkillLevelOut"):
+        assert set(schemas[name]["properties"]) == {"skill_id", "level"}
+
+
+def test_delete_profile_returns_204_and_deletes_only_its_rows(client, db, profile_id):
+    url = f"/api/profiles/{profile_id}"
+    other_id = client.post("/api/profiles", json=PROFILE).json()["id"]
+    for current in (url, f"/api/profiles/{other_id}"):
+        key = client.get(f"{current}/plan").json()["progress"]["next"]["key"]
+        assert client.post(f"{current}/lessons/{key}/done").status_code == 200
+    response = client.delete(url)
+    assert response.status_code == 204
+    assert response.content == b""
+    assert db.get(Profile, profile_id) is None
+    assert {s.profile_id for s in db.exec(select(ProfileSkill)).all()} == {other_id}
+    assert {c.profile_id for c in db.exec(select(Completion)).all()} == {other_id}
+    assert client.get(url).status_code == 404
+    assert client.get(f"{url}/plan").status_code == 404
+    assert client.delete(url).status_code == 404
+    assert client.get(f"/api/profiles/{other_id}").status_code == 200
+
+
+@pytest.mark.parametrize("web", [False, True])
+def test_delete_clears_all_notes_before_sqlite_reuses_profile_id(client, web):
+    data = {**PROFILE, "goal_value": "React.js"}
+    other_id = client.post("/api/profiles", json=data).json()["id"]
+    profile_id = client.post("/api/profiles", json=data).json()["id"]
+    url = f"/api/profiles/{profile_id}"
+    calls = 0
+
+    def model(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        answer = {"note": f"Explanation {calls}", "task": "Build a component."}
+        return httpx.Response(200, json={"message": {"content": json.dumps(answer)}})
+
+    app.dependency_overrides[get_tutor] = lambda: Tutor(
+        httpx.Client(base_url="http://model.test", transport=httpx.MockTransport(model))
+    )
+    assert client.post(f"/api/profiles/{other_id}/tutor/notes/9").status_code == 200
+    assert client.post(f"{url}/gap", json={"skill_id": 13, "action": "add"}).status_code == 200
+    old_note = client.post(f"{url}/tutor/notes/9").json()
+    assert client.post(f"{url}/tutor/notes/13").status_code == 200
+    assert calls == 3
+    if web:
+        assert (
+            client.post(f"/profiles/{profile_id}/delete", follow_redirects=False).status_code == 303
+        )
+    else:
+        assert client.delete(url).status_code == 204
+    assert not any(key[0] == profile_id for key in services._notes)
+    assert (other_id, 9) in services._notes
+
+    assert client.post("/api/profiles", json=data).json()["id"] == profile_id
+    new_note = client.post(f"{url}/tutor/notes/9").json()
+    assert new_note["text"] != old_note["text"]
+    assert calls == 4
+    assert client.post(f"/api/profiles/{other_id}/tutor/notes/9").status_code == 200
+    assert calls == 4
 
 
 def test_invalid_input_is_422(client):

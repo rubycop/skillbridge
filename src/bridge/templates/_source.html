@@ -1,8 +1,9 @@
 {# Where a tutor answer came from. Expects `note` or `reply` with .source and .why_offline. #}
 {% set answer = note or reply %}
 {% if answer.source == "model" %}
-<span class="badge source">Tutor · {{ tutor_model }}</span>
+<span class="badge source">Tutor · {{ tutor_model }}</span><p class="helper">Model suggestion · checked against the skill graph.</p>
 {% else %}
 <span class="badge offline" title="{{ answer.why_offline or '' }}">Tutor offline · from the skill graph</span>
-{% if answer.why_offline %}<span class="muted small-text">({{ answer.why_offline }})</span>{% endif %}
+<p class="fallback-note">Deterministic fallback. Your plan remains available.</p>
+{% if answer.why_offline %}<p class="muted small-text">{{ answer.why_offline }}</p>{% endif %}
 {% endif %}

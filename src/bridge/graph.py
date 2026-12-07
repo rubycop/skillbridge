@@ -1,12 +1,10 @@
-"""The skill graph: a forest of skills linked by `parent_id`, loaded from skills.json."""
+"""The skill graph: a forest of skills linked by `parent_id`. Loading lives in `bridge.data`."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from functools import cache
-from importlib.resources import files
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,8 +78,3 @@ class SkillGraph:
             for ancestor in self.ancestors(skill_id)
             if ancestor in position and position[ancestor] > position[skill_id]
         ]
-
-
-@cache
-def load_graph() -> SkillGraph:
-    return SkillGraph.from_json(files("bridge.data").joinpath("skills.json").read_text("utf-8"))

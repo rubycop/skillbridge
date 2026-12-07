@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
-from functools import cache
-from importlib.resources import files
 from itertools import count, takewhile
 
+from bridge.data import load_families, load_roles
 from bridge.graph import SkillGraph
 
 SESSION_MINUTES = 20
@@ -111,22 +109,8 @@ class PathDiff:
 # --- goal and gap -------------------------------------------------------------------------
 
 
-@cache
-def load_roles() -> dict[str, list[str]]:
-    return json.loads(files("bridge.data").joinpath("roles.json").read_text("utf-8"))
-
-
 def role_skill_ids(graph: SkillGraph, role: str) -> list[int]:
     return [skill.id for name in load_roles()[role] if (skill := graph.find(name))]
-
-
-@cache
-def load_families() -> dict[str, list[str]]:
-    """Skills that solve the same problem, so knowing one shortens another.
-
-    The graph alone is too coarse for this: React.js and Node.js share a parent but little else.
-    """
-    return json.loads(files("bridge.data").joinpath("families.json").read_text("utf-8"))
 
 
 def families_of(graph: SkillGraph, skill_id: int) -> Iterator[tuple[str, set[int]]]:
@@ -278,6 +262,11 @@ def build_lessons(graph: SkillGraph, gap: Iterable[GapItem]) -> list[Lesson]:
         for item in gap
         for n, title in enumerate(lesson_titles(graph, item), start=1)
     ]
+
+
+def earned_level(start: int, done: int, total: int) -> float:
+    """Fill a topic to the radar edge as lessons finish; known skills keep their level."""
+    return start + (5 - start) * done / total if total else start
 
 
 def progress(lessons: Sequence[Lesson], done: Set[str]) -> Progress:

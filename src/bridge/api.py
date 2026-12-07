@@ -6,8 +6,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from bridge import services
+from bridge.data import load_graph, load_roles
 from bridge.db import SessionDep
-from bridge.graph import Skill, load_graph
+from bridge.graph import Skill
 from bridge.models import (
     ArgueIn,
     ChangeOut,
@@ -22,7 +23,6 @@ from bridge.models import (
     ProfileOut,
     ProjectReadOut,
 )
-from bridge.planner import load_roles
 from bridge.tutor import Tutor, get_tutor
 
 router = APIRouter(prefix="/api", tags=["api"])
@@ -66,6 +66,11 @@ def create_profile(data: ProfileIn, db: SessionDep) -> ProfileOut:
 @router.get("/profiles/{profile_id}")
 def read_profile(profile: ProfileDep) -> ProfileOut:
     return ProfileOut.model_validate(profile)
+
+
+@router.delete("/profiles/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_profile(profile: ProfileDep, db: SessionDep) -> None:
+    services.delete_profile(db, profile)
 
 
 @router.put("/profiles/{profile_id}")

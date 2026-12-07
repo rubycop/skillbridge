@@ -1,0 +1,768 @@
+{
+  "SQL": [
+    {
+      "title": "PostgreSQL SQL tutorial",
+      "url": "https://www.postgresql.org/docs/current/tutorial-sql.html",
+      "kind": "docs"
+    }
+  ],
+  "JavaScript": [
+    {
+      "title": "MDN JavaScript Guide",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "Python": [
+    {
+      "title": "The Python Tutorial",
+      "url": "https://docs.python.org/3/tutorial/",
+      "kind": "docs",
+      "minutes": 4
+    }
+  ],
+  "PostgreSQL": [
+    {
+      "title": "PostgreSQL Tutorial",
+      "url": "https://www.postgresql.org/docs/current/tutorial.html",
+      "kind": "docs"
+    }
+  ],
+  "TypeScript": [
+    {
+      "title": "TypeScript Handbook",
+      "url": "https://www.typescriptlang.org/docs/handbook/intro.html",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Node.js": [
+    {
+      "title": "Introduction to Node.js",
+      "url": "https://nodejs.org/learn/getting-started/introduction-to-nodejs",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "AWS": [
+    {
+      "title": "AWS documentation",
+      "url": "https://docs.aws.amazon.com/",
+      "kind": "docs",
+      "minutes": 20
+    }
+  ],
+  "MySQL": [
+    {
+      "title": "MySQL Tutorial",
+      "url": "https://dev.mysql.com/doc/refman/8.4/en/tutorial.html",
+      "kind": "docs"
+    }
+  ],
+  "DevOps": [
+    {
+      "title": "Microsoft DevOps guide",
+      "url": "https://learn.microsoft.com/en-us/devops/",
+      "kind": "docs"
+    }
+  ],
+  "Docker": [
+    {
+      "title": "Docker Get started",
+      "url": "https://docs.docker.com/learn/",
+      "kind": "docs"
+    }
+  ],
+  "Git": [
+    {
+      "title": "Git documentation",
+      "url": "https://git-scm.com/docs",
+      "kind": "docs"
+    }
+  ],
+  "React.js": [
+    {
+      "title": "Learn React",
+      "url": "https://react.dev/learn",
+      "kind": "docs",
+      "minutes": 8
+    }
+  ],
+  "NoSQL": [
+    {
+      "title": "MongoDB NoSQL guide",
+      "url": "https://www.mongodb.com/resources/basics/databases/nosql-explained",
+      "kind": "docs",
+      "minutes": 13
+    }
+  ],
+  "MongoDB": [
+    {
+      "title": "MongoDB documentation",
+      "url": "https://www.mongodb.com/docs/manual/",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Java": [
+    {
+      "title": "Learn Java",
+      "url": "https://dev.java/learn/",
+      "kind": "docs"
+    }
+  ],
+  "PHP": [
+    {
+      "title": "PHP Manual",
+      "url": "https://www.php.net/manual/en/",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "Next.js": [
+    {
+      "title": "Next.js documentation",
+      "url": "https://nextjs.org/docs",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "CSS": [
+    {
+      "title": "MDN CSS documentation",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/CSS",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Azure": [
+    {
+      "title": "Azure documentation",
+      "url": "https://learn.microsoft.com/en-us/azure/",
+      "kind": "docs"
+    }
+  ],
+  ".NET": [
+    {
+      "title": ".NET documentation",
+      "url": "https://learn.microsoft.com/en-us/dotnet/",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Redis": [
+    {
+      "title": "Redis documentation",
+      "url": "https://redis.io/docs/latest/",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "C#": [
+    {
+      "title": "C# documentation",
+      "url": "https://learn.microsoft.com/en-us/dotnet/csharp/",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "QA": [
+    {
+      "title": "ISTQB Foundation Level syllabus and study materials",
+      "url": "https://istqb.org/certifications/certified-tester-foundation-level-ctfl-v4-0/",
+      "kind": "docs",
+      "minutes": 4
+    }
+  ],
+  "Angular": [
+    {
+      "title": "Angular tutorials",
+      "url": "https://angular.dev/tutorials",
+      "kind": "docs"
+    }
+  ],
+  "Jira": [
+    {
+      "title": "Jira Software documentation",
+      "url": "https://support.atlassian.com/jira-software-cloud/",
+      "kind": "docs"
+    }
+  ],
+  "Project Management": [
+    {
+      "title": "Atlassian project management guide",
+      "url": "https://www.atlassian.com/work-management/project-management",
+      "kind": "docs",
+      "minutes": 13
+    }
+  ],
+  "Kubernetes": [
+    {
+      "title": "Kubernetes tutorials",
+      "url": "https://kubernetes.io/docs/tutorials/",
+      "kind": "docs"
+    }
+  ],
+  "Laravel": [
+    {
+      "title": "Laravel documentation",
+      "url": "https://laravel.com/docs",
+      "kind": "docs",
+      "minutes": 15
+    }
+  ],
+  "Vue.js": [
+    {
+      "title": "Vue.js Guide",
+      "url": "https://vuejs.org/guide/introduction.html",
+      "kind": "docs",
+      "minutes": 6
+    }
+  ],
+  "Design": [
+    {
+      "title": "Material Design foundations",
+      "url": "https://m3.material.io/foundations",
+      "kind": "docs"
+    }
+  ],
+  "HTML": [
+    {
+      "title": "MDN HTML documentation",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTML",
+      "kind": "docs",
+      "minutes": 5
+    }
+  ],
+  "React Native": [
+    {
+      "title": "React Native documentation",
+      "url": "https://reactnative.dev/docs/getting-started",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "Linux": [
+    {
+      "title": "Ubuntu command line tutorial",
+      "url": "https://ubuntu.com/tutorials/command-line-for-beginners",
+      "kind": "docs"
+    }
+  ],
+  "Mobile": [
+    {
+      "title": "Android app development course",
+      "url": "https://developer.android.com/courses/android-basics-compose/course",
+      "kind": "course",
+      "minutes": 9
+    }
+  ],
+  "GitHub Actions": [
+    {
+      "title": "GitHub Actions documentation",
+      "url": "https://docs.github.com/en/actions",
+      "kind": "docs"
+    }
+  ],
+  "AI": [
+    {
+      "title": "Google Machine Learning Crash Course",
+      "url": "https://developers.google.com/machine-learning/crash-course",
+      "kind": "course",
+      "minutes": 2
+    }
+  ],
+  "Google Cloud": [
+    {
+      "title": "Google Cloud documentation",
+      "url": "https://docs.cloud.google.com/docs",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "FastAPI": [
+    {
+      "title": "FastAPI Tutorial",
+      "url": "https://fastapi.tiangolo.com/tutorial/",
+      "kind": "docs",
+      "minutes": 4
+    }
+  ],
+  "Jenkins": [
+    {
+      "title": "Jenkins User Handbook",
+      "url": "https://www.jenkins.io/doc/book/",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "Data Analytics": [
+    {
+      "title": "Microsoft data analytics documentation",
+      "url": "https://learn.microsoft.com/en-us/power-bi/",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "GraphQL": [
+    {
+      "title": "Learn GraphQL",
+      "url": "https://graphql.org/learn/",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Bootstrap": [
+    {
+      "title": "Bootstrap introduction",
+      "url": "https://getbootstrap.com/docs/5.3/getting-started/introduction/",
+      "kind": "docs",
+      "minutes": 5
+    }
+  ],
+  "Postman": [
+    {
+      "title": "Postman Learning Center",
+      "url": "https://learning.postman.com/docs/getting-started/overview/",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "Django": [
+    {
+      "title": "Django documentation",
+      "url": "https://docs.djangoproject.com/en/stable/",
+      "kind": "docs",
+      "minutes": 5
+    }
+  ],
+  "Automation Testing": [
+    {
+      "title": "Playwright introduction",
+      "url": "https://playwright.dev/docs/intro",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Spring Boot": [
+    {
+      "title": "Spring Boot reference",
+      "url": "https://docs.spring.io/spring-boot/index.html",
+      "kind": "docs"
+    }
+  ],
+  "Terraform": [
+    {
+      "title": "Terraform tutorials",
+      "url": "https://developer.hashicorp.com/terraform/tutorials",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "SQLite": [
+    {
+      "title": "SQLite documentation",
+      "url": "https://www.sqlite.org/docs.html",
+      "kind": "docs",
+      "minutes": 11
+    }
+  ],
+  "Firebase": [
+    {
+      "title": "Firebase documentation",
+      "url": "https://firebase.google.com/docs",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "Figma": [
+    {
+      "title": "Figma Help Center",
+      "url": "https://help.figma.com/hc/en-us",
+      "kind": "docs"
+    }
+  ],
+  "Express.js": [
+    {
+      "title": "Express getting started",
+      "url": "https://expressjs.com/en/starter/installing/",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "API": [
+    {
+      "title": "MDN Web APIs introduction",
+      "url": "https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Client-side_APIs/Introduction",
+      "kind": "docs",
+      "minutes": 13
+    }
+  ],
+  "Oracle": [
+    {
+      "title": "Oracle Database documentation",
+      "url": "https://docs.oracle.com/en/database/",
+      "kind": "docs"
+    }
+  ],
+  "Data Engineering": [
+    {
+      "title": "Google Cloud data engineering learning path",
+      "url": "https://cloud.google.com/learn/training/data-engineering-and-analytics",
+      "kind": "course",
+      "minutes": 3
+    }
+  ],
+  "Microservices": [
+    {
+      "title": "Microsoft microservices architecture guide",
+      "url": "https://learn.microsoft.com/en-us/dotnet/architecture/microservices/",
+      "kind": "docs",
+      "minutes": 6
+    }
+  ],
+  "Playwright": [
+    {
+      "title": "Playwright introduction",
+      "url": "https://playwright.dev/docs/intro",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "C++": [
+    {
+      "title": "Microsoft C++ documentation",
+      "url": "https://learn.microsoft.com/en-us/cpp/",
+      "kind": "docs"
+    }
+  ],
+  "REST API": [
+    {
+      "title": "Microsoft RESTful web API design guide",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design",
+      "kind": "docs",
+      "minutes": 30
+    }
+  ],
+  "Jest": [
+    {
+      "title": "Jest getting started",
+      "url": "https://jestjs.io/docs/getting-started",
+      "kind": "docs",
+      "minutes": 5
+    }
+  ],
+  "Dart": [
+    {
+      "title": "Dart language documentation",
+      "url": "https://dart.dev/language",
+      "kind": "docs",
+      "minutes": 10
+    }
+  ],
+  "Flutter": [
+    {
+      "title": "Learn Flutter",
+      "url": "https://docs.flutter.dev/",
+      "kind": "docs"
+    }
+  ],
+  "Android": [
+    {
+      "title": "Android app development course",
+      "url": "https://developer.android.com/courses/android-basics-compose/course",
+      "kind": "course",
+      "minutes": 9
+    }
+  ],
+  "Machine Learning": [
+    {
+      "title": "Google Machine Learning Crash Course",
+      "url": "https://developers.google.com/machine-learning/crash-course",
+      "kind": "course",
+      "minutes": 2
+    }
+  ],
+  "Microsoft Power Platform": [
+    {
+      "title": "Microsoft Power Platform documentation",
+      "url": "https://learn.microsoft.com/en-us/power-platform/",
+      "kind": "docs"
+    }
+  ],
+  "RabbitMQ": [
+    {
+      "title": "RabbitMQ tutorials",
+      "url": "https://www.rabbitmq.com/tutorials",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Azure DevOps": [
+    {
+      "title": "Azure DevOps documentation",
+      "url": "https://learn.microsoft.com/en-us/azure/devops/",
+      "kind": "docs"
+    }
+  ],
+  "jQuery": [
+    {
+      "title": "jQuery Learning Center",
+      "url": "https://learn.jquery.com/",
+      "kind": "docs"
+    }
+  ],
+  "Pandas": [
+    {
+      "title": "pandas getting started",
+      "url": "https://pandas.pydata.org/docs/getting_started/index.html",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "MSSQL": [
+    {
+      "title": "SQL Server documentation",
+      "url": "https://learn.microsoft.com/en-us/sql/sql-server/",
+      "kind": "docs"
+    }
+  ],
+  "Selenium": [
+    {
+      "title": "Selenium documentation",
+      "url": "https://www.selenium.dev/documentation/",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Grafana": [
+    {
+      "title": "Grafana documentation",
+      "url": "https://grafana.com/docs/grafana/latest/",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Tailwind": [
+    {
+      "title": "Tailwind CSS documentation",
+      "url": "https://tailwindcss.com/docs",
+      "kind": "docs"
+    }
+  ],
+  "Scrum": [
+    {
+      "title": "The Scrum Guide",
+      "url": "https://scrumguides.org/scrum-guide.html",
+      "kind": "docs",
+      "minutes": 17
+    }
+  ],
+  "WordPress": [
+    {
+      "title": "Learn WordPress",
+      "url": "https://learn.wordpress.org/",
+      "kind": "course",
+      "minutes": 2
+    }
+  ],
+  "Claude Code": [
+    {
+      "title": "Claude Code overview",
+      "url": "https://code.claude.com/docs/en/overview",
+      "kind": "docs"
+    }
+  ],
+  "Golang": [
+    {
+      "title": "A Tour of Go",
+      "url": "https://go.dev/tour/",
+      "kind": "docs"
+    }
+  ],
+  "Bash": [
+    {
+      "title": "GNU Bash manual",
+      "url": "https://www.gnu.org/software/bash/manual/bash.html",
+      "kind": "docs"
+    }
+  ],
+  "iOS": [
+    {
+      "title": "Develop in Swift tutorials",
+      "url": "https://developer.apple.com/tutorials/develop-in-swift",
+      "kind": "docs"
+    }
+  ],
+  "AWS S3": [
+    {
+      "title": "Amazon S3 User Guide",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html",
+      "kind": "docs",
+      "minutes": 24
+    }
+  ],
+  "Vite": [
+    {
+      "title": "Vite Guide",
+      "url": "https://vite.dev/guide/",
+      "kind": "docs",
+      "minutes": 6
+    }
+  ],
+  "NumPy": [
+    {
+      "title": "NumPy absolute beginners guide",
+      "url": "https://numpy.org/doc/stable/user/absolute_beginners.html",
+      "kind": "docs",
+      "minutes": 28
+    }
+  ],
+  "Flask": [
+    {
+      "title": "Flask documentation",
+      "url": "https://flask.palletsprojects.com/en/stable/",
+      "kind": "docs",
+      "minutes": 4
+    }
+  ],
+  "Microsoft Power BI": [
+    {
+      "title": "Power BI documentation",
+      "url": "https://learn.microsoft.com/en-us/power-bi/",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "LangChain": [
+    {
+      "title": "LangChain overview",
+      "url": "https://docs.langchain.com/oss/python/langchain/overview",
+      "kind": "docs"
+    }
+  ],
+  "Kotlin": [
+    {
+      "title": "Kotlin getting started",
+      "url": "https://kotlinlang.org/docs/getting-started.html",
+      "kind": "docs"
+    }
+  ],
+  "Cypress": [
+    {
+      "title": "Cypress documentation",
+      "url": "https://docs.cypress.io/",
+      "kind": "docs"
+    }
+  ],
+  "AWS Lambda": [
+    {
+      "title": "AWS Lambda Developer Guide",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html",
+      "kind": "docs",
+      "minutes": 4
+    }
+  ],
+  "GitLab": [
+    {
+      "title": "GitLab documentation",
+      "url": "https://docs.gitlab.com/",
+      "kind": "docs",
+      "minutes": 2
+    }
+  ],
+  "Agile": [
+    {
+      "title": "Atlassian Agile Coach",
+      "url": "https://www.atlassian.com/agile",
+      "kind": "docs",
+      "minutes": 6
+    }
+  ],
+  "MS 365": [
+    {
+      "title": "Microsoft 365 documentation",
+      "url": "https://learn.microsoft.com/en-us/microsoft-365/",
+      "kind": "docs"
+    }
+  ],
+  "JWT": [
+    {
+      "title": "Introduction to JSON Web Tokens",
+      "url": "https://jwt.io/introduction",
+      "kind": "docs",
+      "minutes": 8
+    }
+  ],
+  "JSON": [
+    {
+      "title": "Introducing JSON",
+      "url": "https://www.json.org/json-en.html",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Prompt Engineering": [
+    {
+      "title": "OpenAI prompt engineering guide",
+      "url": "https://developers.openai.com/api/docs/guides/prompt-engineering",
+      "kind": "docs",
+      "minutes": 28
+    }
+  ],
+  "AI Engineering": [
+    {
+      "title": "OpenAI developer quickstart",
+      "url": "https://developers.openai.com/api/docs/quickstart",
+      "kind": "docs",
+      "minutes": 30
+    }
+  ],
+  "RAG": [
+    {
+      "title": "Microsoft retrieval augmented generation guide",
+      "url": "https://learn.microsoft.com/en-us/azure/search/retrieval-augmented-generation-overview",
+      "kind": "docs",
+      "minutes": 8
+    }
+  ],
+  "OpenAI API": [
+    {
+      "title": "OpenAI API reference",
+      "url": "https://developers.openai.com/api/reference/overview",
+      "kind": "docs",
+      "minutes": 4
+    }
+  ],
+  "GitHub Copilot": [
+    {
+      "title": "GitHub Copilot documentation",
+      "url": "https://docs.github.com/en/copilot",
+      "kind": "docs"
+    }
+  ],
+  "Nest.js": [
+    {
+      "title": "NestJS documentation",
+      "url": "https://docs.nestjs.com/",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ],
+  "Tableau": [
+    {
+      "title": "Tableau Desktop help",
+      "url": "https://help.tableau.com/current/pro/desktop/en-us/default.htm",
+      "kind": "docs"
+    }
+  ],
+  ".NET Core": [
+    {
+      "title": "ASP.NET Core documentation",
+      "url": "https://learn.microsoft.com/en-us/aspnet/core/",
+      "kind": "docs",
+      "minutes": 3
+    }
+  ]
+}

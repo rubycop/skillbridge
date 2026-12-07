@@ -15,6 +15,10 @@ engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 
 def create_tables() -> None:
     SQLModel.metadata.create_all(engine)
+    with engine.begin() as connection:
+        columns = connection.exec_driver_sql("PRAGMA table_info(profileskill)")
+        if any(column[1] == "years" for column in columns):
+            connection.exec_driver_sql("ALTER TABLE profileskill DROP COLUMN years")
 
 
 def get_session() -> Iterator[Session]:

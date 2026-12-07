@@ -1,0 +1,62 @@
+{% from "_ui.html" import icon %}
+<section class="card skill-graph" id="skill-graph" aria-labelledby="skill-graph-title">
+  <header class="skill-graph-header">
+    <div><h2 id="skill-graph-title">Your skills have connections.</h2><p class="muted small-text">See what carries over, and what comes next.</p></div>
+    {% if visual_skills %}
+    <div class="skill-view-switch" role="group" aria-label="Skill graph view" hidden>
+      <button type="button" class="secondary small" aria-controls="skill-radar-view" aria-pressed="true">Radar</button>
+      <button type="button" class="secondary small" aria-controls="skill-flow-view" aria-pressed="false">Skill flow</button>
+    </div>
+    {% endif %}
+  </header>
+  {% if visual_skills %}
+  <div class="skill-graph-view" id="skill-radar-view">
+    <div class="skill-graph-panel">
+      <div class="skill-graph-subhead">
+        <h3>Skill proficiency</h3><small class="muted">Level 0–5</small>
+      </div>
+      <canvas class="skill-radar-canvas" aria-hidden="true" hidden></canvas>
+      <div class="skill-graph-legend small-text muted" hidden>
+        <span><i class="skill-level-line skill-start-line" aria-hidden="true"></i>Starting level</span>
+        <span><i class="skill-level-line" aria-hidden="true"></i>Earned level</span>
+      </div>
+    </div>
+    <aside class="skill-graph-panel" aria-labelledby="skill-levels-title">
+      <h3 id="skill-levels-title">Your levels</h3>
+      <ul class="skill-radar-levels">
+        {% for skill in visual_skills %}
+        <li data-start-level="{{ skill.level or 0 }}" data-level="{{ '%g' | format(skill.earned_level) }}"><strong>{{ skill.name }}</strong><span>{{ skill.level or 0 }} → {{ '%g' | format(skill.earned_level | round(1)) }} / 5</span></li>
+        {% endfor %}
+      </ul>
+      <p class="muted small-text skill-graph-footnote">Start → now. Unrated skills start at 0; a completed topic reaches the edge at level 5.</p>
+    </aside>
+  </div>
+  <div class="skill-graph-view" id="skill-flow-view" hidden>
+    <div class="skill-graph-panel">
+      <div class="skill-graph-subhead">
+        <h3>Skills and prerequisites</h3>
+      </div>
+      <div class="skill-flow-scroll" tabindex="0" role="region" aria-label="Scrollable skill flow">
+        <div class="skill-flow-diagram" data-next-skill="{{ plan.progress.next.skill_id if plan.progress.next else '' }}">
+          <canvas aria-hidden="true"></canvas>
+          {% for skill in visual_skills %}
+          <button type="button" class="skill-flow-node" data-skill="{{ skill.id }}"
+                  data-parent="{{ skill.parent_id if skill.parent_id is not none else '' }}"
+                  data-source="{{ skill.source_id if skill.source_id is not none else '' }}"
+                  data-status="{{ skill.status }}" aria-pressed="false">
+            <strong>{{ skill.name }}</strong><span class="badge {{ skill.tone }}">{{ skill.status }}</span>
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="skill-graph-legend small-text muted">
+        <span><i aria-hidden="true"></i>Prerequisite</span>
+        <span><i class="skill-transfer-line" aria-hidden="true"></i>Skill transfer</span>
+        <span><i class="skill-level-line" aria-hidden="true"></i>Points to a done or known skill</span>
+      </div>
+    </div>
+  </div>
+  {% else %}
+    <div class="empty-state"><span class="tile">{{ icon("i-route") }}</span><p class="muted">Add a skill to this path to see its graph.</p></div>
+  {% endif %}
+</section>

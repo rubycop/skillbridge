@@ -1,9 +1,17 @@
 <div class="skill-row">
-  <input type="hidden" name="years" value="{{ years }}">
-  <input name="skill" list="skill-names" value="{{ name }}" placeholder="Skill, e.g. Vue.js" aria-label="Skill">
-  <select name="level" aria-label="Level">
-    {% for value, label in [(1, "1 · tried it"), (2, "2 · basics"), (3, "3 · solid"), (4, "4 · strong"), (5, "5 · expert")] %}
-    <option value="{{ value }}" {{ "selected" if value == level }}>{{ label }}</option>
+  {% from "_ui.html" import icon %}
+  {% set level_name = "skill-level-" ~ skill_row_id() %}
+  <div class="skill-input"><span class="tile small-tile">{{ icon("i-code") }}</span><input name="skill" list="skill-names" value="{{ name }}" placeholder="Search skills" aria-label="Skill" aria-describedby="{{ level_name }}-error"></div>
+  <input type="hidden" name="level" value="{{ level }}">
+  <div class="levels" role="radiogroup" aria-label="{{ name or 'Skill' }} proficiency">
+    {% for value, label in [(1, "Tried it"), (2, "Basics"), (3, "Solid"), (4, "Strong"), (5, "Expert")] %}
+    <label class="level-star" title="{{ value }} · {{ label }}">
+      <input class="visually-hidden" type="radio" name="{{ level_name }}" value="{{ value }}" aria-label="Level {{ value }} of 5: {{ label }}" {{ "checked" if value == level }}>
+      {{ icon("i-star") }}
+    </label>
+    <span class="level-meaning" aria-hidden="true">{{ label }}</span>
     {% endfor %}
-  </select>
+  </div>
+  <button type="button" class="ghost skill-remove" data-remove-skill aria-label="Remove skill" title="Remove skill" hidden>{{ icon("i-close") }}</button>
+  <p class="field-error" id="{{ level_name }}-error" aria-live="polite" hidden></p>
 </div>

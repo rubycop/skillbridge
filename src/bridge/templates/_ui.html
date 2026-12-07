@@ -1,0 +1,19 @@
+{% macro icon(name, class_name="icon") -%}
+<svg class="{{ class_name }}" aria-hidden="true"><use href="#{{ name }}"/></svg>
+{%- endmacro %}
+
+{% macro brain_loading() -%}
+<span class="htmx-indicator brain-loading" role="status">{{ icon("i-brain") }}<span class="visually-hidden">Loading</span></span>
+{%- endmacro %}
+
+{% macro steps(current, caption) -%}
+<div class="steps" role="img" aria-label="Step {{ current }} of 2: {{ caption }}">
+  {% for step in range(1, 3) %}<i class="{{ 'active' if step <= current }}"></i>{% endfor %}
+</div>
+<p class="step-caption">{{ caption }}</p>
+{%- endmacro %}
+
+{% macro duration(minutes) -%}
+  {%- if minutes >= 60 %}{{ minutes // 60 }} h{% if minutes % 60 %} {{ minutes % 60 }} min{% endif %}
+  {%- else %}{{ minutes }} min{% endif -%}
+{%- endmacro %}

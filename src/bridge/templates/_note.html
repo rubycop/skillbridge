@@ -1,5 +1,4 @@
-{% include "_source.html" %}
-<div class="tutor">
-  <p>{{ note.text }}</p>
-  <p><strong>Try this ({{ session_minutes }} min):</strong> {{ note.task }}</p>
+<div class="tutor-answer tutor-note {{ 'fallback-answer' if note.source != 'model' }}" data-note-loaded>
+  <p class="tutor-text">{{ note.text }}</p>
+  <p class="tutor-text">{{ note.task }}</p>
 </div>

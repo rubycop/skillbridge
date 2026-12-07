@@ -11,19 +11,41 @@
     {"code": "[45]..", "swap": false, "error": true},
     {"code": "...", "swap": false}]}'>
   <title>{% block title %}SkillBridge{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
-  <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
+  <meta name="theme-color" content="#0b0b0c">
+  <meta name="color-scheme" content="dark">
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css').path }}?v={{ static_version('app.css') }}">
+  <script src="{{ url_for('static', path='htmx.min.js').path }}" defer></script>
+  <script src="{{ url_for('static', path='dropdown.js').path }}?v={{ static_version('dropdown.js') }}" defer></script>
+  <script src="{{ url_for('static', path='ui.js').path }}?v={{ static_version('ui.js') }}" defer></script>
+  {% if profile %}<script src="{{ url_for('static', path='skill-graph.js').path }}?v={{ static_version('skill-graph.js') }}" defer></script>{% endif %}
 </head>
 <body>
+  {% from "_ui.html" import icon %}
+  {% include "_icons.html" %}
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="site">
-    <a href="/" class="brand">SkillBridge</a>
-    <span class="tagline">transfer-aware learning paths in {{ session_minutes }}-minute sessions</span>
+    <a href="/" class="brand"><span class="brand-mark">{{ icon("i-route") }}</span>SkillBridge</a>
+    {% if profile %}<a href="/" class="ghost site-link">{{ icon("i-back") }}All paths</a>{% else %}<span class="muted small-text">A path built on what you know.</span>{% endif %}
   </header>
-  <main>
+  <main id="main" tabindex="-1" class="{% block main_class %}{% endblock %}">
     {% block main %}{% endblock %}
   </main>
+  <section class="card request-loading" role="status" aria-label="Updating your learning path" hidden>
+    <h2>Connecting the dots.</h2><p class="muted">Matching your skills to your goal.</p>
+    <div class="skeleton-kpis" aria-hidden="true"><i class="skeleton"></i><i class="skeleton"></i><i class="skeleton"></i></div>
+    {% for _ in range(3) %}<div class="skeleton-row" aria-hidden="true"><i class="skeleton-ring"></i><div class="skeleton-lines"><i class="skeleton"></i><i class="skeleton"></i></div></div>{% endfor %}
+    <p class="loading-label"><span class="spinner" aria-hidden="true"></span>Finding prerequisites and transfer routes…</p>
+  </section>
+  <div class="request-error notice error" role="alert" hidden>
+    <strong>Your path couldn’t update.</strong>
+    <p>The result could not be loaded. Reload your saved path to check its latest state before trying again.</p>
+    <button type="button" class="secondary" data-reload>View saved path</button>
+  </div>
   <datalist id="skill-names">
     {% for name in skill_names %}<option value="{{ name }}">{% endfor %}
+  </datalist>
+  <datalist id="role-names">
+    {% for name in role_names %}<option value="{{ name }}">{% endfor %}
   </datalist>
   <datalist id="goal-options">
     {% for name in role_names %}<option value="{{ name }}">{% endfor %}

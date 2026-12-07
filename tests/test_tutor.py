@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from bridge.graph import load_graph
+from bridge.data import load_graph
 from bridge.planner import analyze_gap
 from bridge.tutor import Source, Tutor
 

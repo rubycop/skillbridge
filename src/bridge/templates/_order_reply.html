@@ -1,17 +1,20 @@
-{% include "_source.html" %}
-<div class="tutor">
-  <p>{{ reply.reply }}</p>
+{% from "_ui.html" import icon %}
+<div class="tutor-answer chat-bubble tutor-bubble {{ 'fallback-answer' if reply.source != 'model' }}">
+  {% include "_source.html" %}
+  <p class="tutor-text">{{ reply.reply }}</p>
   {% if reply.rejected %}
-  <p class="notice" role="status">
+  <p class="notice warning" role="status">
     The tutor suggested an order the skill graph does not allow, so it was not offered:
     {{ reply.rejected | join("; ") }}.
   </p>
   {% endif %}
   {% if reply.proposal %}
-  <p><strong>Proposed order:</strong> {{ reply.proposal_names | join(" → ") }}</p>
+  <h3>Proposed order</h3>
+  <ol class="order-preview">{% for name in reply.proposal_names %}<li>{{ name }}</li>{% endfor %}</ol>
   <form hx-post="/profiles/{{ profile.id }}/order" hx-target="#plan">
     {% for skill_id in reply.proposal %}<input type="hidden" name="order" value="{{ skill_id }}">{% endfor %}
-    <button type="submit">Apply this order</button>
+    <div class="tutor-controls"><button type="submit">Apply this order{{ icon("i-arrow") }}</button><button type="button" class="secondary" data-keep-order>Keep current order</button></div>
   </form>
   {% endif %}
+  <p class="helper" data-order-status role="status" hidden></p>
 </div>

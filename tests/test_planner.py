@@ -2,7 +2,8 @@ from datetime import date
 
 import pytest
 
-from bridge.graph import SkillGraph, load_graph
+from bridge.data import POPULAR_ROLES, load_families, load_graph, load_roles
+from bridge.graph import SkillGraph
 from bridge.planner import (
     GoalKind,
     InvalidInputError,
@@ -10,8 +11,7 @@ from bridge.planner import (
     analyze_gap,
     build_lessons,
     diff_paths,
-    load_families,
-    load_roles,
+    earned_level,
     missed_days,
     move_first,
     order_problems,
@@ -95,6 +95,27 @@ def test_manual_add_and_remove(graph):
 @pytest.mark.parametrize("role", list(load_roles()))
 def test_every_role_resolves_to_known_skills(graph, role):
     assert len(role_skill_ids(graph, role)) == len(load_roles()[role])
+    assert set(load_roles()[role]) <= {skill.name for skill in graph}
+
+
+def test_popular_roles_are_exactly_the_original_seven():
+    assert len(POPULAR_ROLES) == 7
+    assert set(POPULAR_ROLES) == {
+        "Backend developer (Python)",
+        "Frontend developer (React)",
+        "Full-stack developer (Node.js)",
+        "DevOps engineer",
+        "AI engineer",
+        "Mobile developer (Flutter)",
+        "QA automation engineer",
+    }
+    assert set(POPULAR_ROLES) <= load_roles().keys()
+
+
+@pytest.mark.parametrize("role", [role for role in load_roles() if role not in POPULAR_ROLES])
+def test_new_role_builds_a_nonempty_plan(graph, role):
+    goals = resolve_goal(graph, GoalKind.ROLE, role)
+    assert build_lessons(graph, analyze_gap(graph, {}, goals))
 
 
 # --- goals, lessons, progress, schedule, diff ---------------------------------------------
@@ -141,6 +162,30 @@ def test_progress_reports_next_and_finished_skills(graph):
     assert state.next == lessons[6]
     assert state.finished_skills == (sid(graph, "JavaScript"),)
     assert progress(lessons, {lesson.key for lesson in lessons}).next is None
+
+
+@pytest.mark.parametrize(
+    "start,done,total,expected",
+    [
+        (0, 0, 6, 0),
+        (0, 1, 6, 5 / 6),
+        (0, 6, 6, 5),
+        (0, 1, 2, 2.5),
+        (1, 1, 2, 3),
+        (2, 1, 2, 3.5),
+        (2, 2, 2, 5),
+        (4, 1, 2, 4.5),
+        (4, 2, 2, 5),
+        (3, 0, 0, 3),
+        (4, 0, 0, 4),
+        (5, 2, 2, 5),
+        (0, 0, 0, 0),
+    ],
+)
+def test_earned_level_interpolates_to_five_without_changing_known_skills(
+    start, done, total, expected
+):
+    assert earned_level(start, done, total) == expected
 
 
 def test_schedule_uses_weekdays_and_restarts_from_today(graph):

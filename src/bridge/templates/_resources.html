@@ -1,0 +1,9 @@
+{% from "_ui.html" import icon %}
+{% macro study_with(resources, rows=false) -%}
+<p class="study-resources small-text{{ ' resource-rows' if rows }}">
+  <span class="{{ 'visually-hidden' if rows else 'muted' }}">Study with:</span>
+  {% for resource in resources %}
+  <span class="study-resource"><a href="{{ resource.url }}" target="_blank" rel="noopener">{{ icon("i-book") }} <span><span class="visually-hidden">{{ resource.kind }}: </span>{{ resource.title }}<span class="visually-hidden"> (opens in a new tab)</span></span></a>{% if resource.minutes is defined %} <small class="muted">~{{ resource.minutes }}m to read</small>{% endif %}</span>
+  {% endfor %}
+</p>
+{%- endmacro %}

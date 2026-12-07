@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass
 from datetime import date
+from threading import Lock
 
 from sqlmodel import Session
 
-from bridge.graph import load_graph
+from bridge.data import load_graph
 from bridge.models import Completion, GapAction, GapEdit, Profile, ProfileIn, ProfileSkill
 from bridge.planner import (
     GapItem,
@@ -25,6 +26,9 @@ from bridge.planner import (
     schedule,
 )
 from bridge.tutor import Note, OrderReply, ProjectRead, Tutor
+
+_notes: dict[tuple[int | None, int], Note] = {}
+_notes_lock = Lock()
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +97,17 @@ def create_profile(db: Session, data: ProfileIn) -> Profile:
     db.commit()
     db.refresh(profile)
     return profile
+
+
+def delete_profile(db: Session, profile: Profile) -> None:
+    with _notes_lock:
+        # SQLite foreign keys are disabled; delete children explicitly in this transaction.
+        for child in [*profile.skills, *profile.completions]:
+            db.delete(child)
+        db.delete(profile)
+        db.commit()
+        for key in [key for key in _notes if key[0] == profile.id]:
+            del _notes[key]
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,7 +197,11 @@ def explain(profile: Profile, skill_id: int, tutor: Tutor) -> Note:
     gap = build_gap(profile)
     if (item := next((i for i in gap if i.skill_id == skill_id and i.sessions), None)) is None:
         raise InvalidInputError(f"skill {skill_id} has no lessons in the current path")
-    return tutor.transfer_note(load_graph(), item, skill_levels(profile))
+    key = (profile.id, skill_id)
+    with _notes_lock:
+        if key not in _notes:
+            _notes[key] = tutor.transfer_note(load_graph(), item, skill_levels(profile))
+        return _notes[key]
 
 
 def argue(profile: Profile, message: str, tutor: Tutor) -> OrderReply:

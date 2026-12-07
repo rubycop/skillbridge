@@ -7,6 +7,11 @@ a learning path cut into 20-minute sessions. It uses the skill graph to skip or 
 already know from a neighbouring technology, and a local LLM tutor that explains the transfer and
 argues with you about the order of the steps. Without the LLM everything still works in offline mode.
 
+In the skill profile, experience is captured as a self-rated 1-5 level per skill:
+Tried it, Basics, Solid, Strong, Expert. The planner uses this level for transfer and
+known-skill classification. The JSON API accepts `skill_id` and `level` for each skill;
+unknown fields, including legacy `years` values, are ignored.
+
 ## Run locally
 
 Requires [uv](https://docs.astral.sh/uv/).
@@ -33,7 +38,9 @@ uv run uvicorn bridge.main:app --reload
 the tutor answers from the skill graph and the UI marks it "Tutor offline".
 
 Data lives in `bridge.db` (SQLite, set `BRIDGE_DB` to move it). A database created before the
-custom-order feature needs to be deleted once; there are no migrations.
+custom-order feature needs to be deleted once. On startup, existing databases with
+the retired `profileskill.years` column automatically drop that column, preserving
+skill levels and all other data. Repeated startups are safe.
 
 ## Tests
 

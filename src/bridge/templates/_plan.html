@@ -1,12 +1,19 @@
 {# The #plan region: swapped whole by every HTMX action on the profile page. #}
+{% from "_ui.html" import icon, duration, brain_loading %}
+{% from "_resources.html" import study_with %}
 {% set base = "/profiles/%d" % profile.id %}
 {% set labels = {"full": "Learn", "short": "Bridge", "skip": "Known"} %}
 {% set next = plan.progress.next %}
 
-<section class="card">
-  <h1>{{ profile.name }}</h1>
-  <p class="muted">Goal ({{ profile.goal_kind }}): {{ profile.goal_value }}</p>
+<nav class="section-nav" aria-label="Learning path sections">
+  <a href="#next-session" title="Next session" aria-current="location">{{ icon("i-clock") }}<span class="section-nav-label">Next session</span></a>
+  <a href="#skill-graph" title="Skill graph">{{ icon("i-graph") }}<span class="section-nav-label">Skill graph</span></a>
+  <a href="#skill-gap" title="Gap analysis">{{ icon("i-stack") }}<span class="section-nav-label">Gap analysis</span></a>
+  <a href="#learning-path" title="Learning path">{{ icon("i-calendar") }}<span class="section-nav-label">Learning path</span></a>
+</nav>
 
+{% if error or diff or completed or order_changed or order_reset or plan.missed_days %}
+<div class="plan-notices">
   {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
 
   {% if diff %}
@@ -28,10 +35,17 @@
   {% endif %}
 
   {% if completed %}
-  <p class="notice success" role="status">
-    Done: {{ completed.skill_name }}, session {{ completed.number }} of {{ completed.total }}.
-    {% if skill_finished %}<strong>{{ completed.skill_name }} is finished.</strong>{% endif %}
-  </p>
+  <div class="notice success lesson-complete">
+    <div class="flex" role="status">
+      <span class="tile small-tile">{{ icon("i-check") }}</span>
+      <div>
+        <strong>Session complete</strong>
+        <div class="muted">{{ completed.skill_name }} · Session {{ completed.number }} of {{ completed.total }}</div>
+        {% if skill_finished %}<div class="muted">{{ completed.skill_name }} is finished.</div>{% endif %}
+      </div>
+    </div>
+    <button type="button" class="secondary small" hx-post="{{ base }}/lessons/{{ completed.key }}/undo">{{ icon("i-undo") }}Undo</button>
+  </div>
   {% endif %}
 
   {% if order_changed %}<p class="notice success" role="status">New order applied.</p>{% endif %}
@@ -43,70 +57,147 @@
     No backlog: the plan simply restarts from today.
   </p>
   {% endif %}
+</div>
+{% endif %}
 
-  <div class="progress">
-    <progress value="{{ plan.progress.done }}" max="{{ plan.progress.total or 1 }}"></progress>
-    <span>{{ plan.progress.done }} of {{ plan.progress.total }} sessions · {{ plan.progress.percent }}%
-      · about {{ (plan.progress.minutes_left / 60) | round(1) }} h left</span>
+<header class="card profile-header" id="profile-header">
+  <div class="header-grid">
+    <div>
+      <div class="plan-title">
+        <div class="profile-name-row"><h1>{{ profile.name }}</h1><button type="button" class="ghost small" data-edit-profile aria-controls="profile-editor" aria-expanded="{{ 'true' if edit_error else 'false' }}" hidden>{{ icon("i-edit") }}Edit skills and goal</button></div>
+        <p class="goal-description">{{ profile.goal_value }}</p>
+      </div>
+      <details class="profile-editor" id="profile-editor" {{ 'open' if edit_error }}>
+        <summary>{{ icon("i-edit") }}Profile settings</summary>
+        <form class="card profile-form" method="post" action="/profiles/{{ profile.id }}/edit" hx-post="/profiles/{{ profile.id }}/edit" hx-target="#plan">
+          {% include "_profile_fields.html" %}
+          <div class="form-actions" data-step-submit><button type="button" class="secondary wizard-only" data-step="0" hidden>{{ icon("i-back") }}Back</button><button type="submit">Update my path{{ icon("i-arrow") }}</button></div>
+        </form>
+      </details>
+    </div>
+    <section class="metrics" aria-label="Path summary">
+      <div class="kpi-strip">
+        <div class="kpi"><strong>{{ plan_stats.weeks | round(1) }} wk</strong><small>Total plan length</small></div>
+        <div class="kpi"><strong>{{ plan_stats.learning_skills }}</strong><small>Skills to learn</small></div>
+        <div class="kpi"><strong>{{ duration(plan_stats.saved_minutes) }}</strong><small>Saved by transfer / refresh</small></div>
+      </div>
+    </section>
+  </div>
+
+</header>
+
+<section class="card action-card" id="next-session">
+  <div class="path-progress">
+    <div class="row-between progress-heading"><h2 class="eyebrow">Path progress</h2><span class="muted small-text">{{ plan.progress.done }} of {{ plan.progress.total }} sessions · {{ plan.progress.percent }}%</span></div>
+    {% if path_stages %}
+    <div class="path-stages" role="img" aria-label="Path progress: {{ plan.progress.done }} of {{ plan.progress.total }} sessions complete. {% for skill in path_stages %}{{ skill.name }}: {{ skill.completed }} of {{ skill.total }} sessions complete{{ '; ' if not loop.last else '.' }}{% endfor %}">
+      {% for skill in path_stages %}
+      <div class="path-stage" style="flex: {{ skill.total }}" aria-hidden="true">
+        <span class="stage-track"><span class="stage-fill" style="flex: {{ skill.completed }}"></span><span style="flex: {{ skill.remaining }}"></span></span>
+        <span class="stage-name" title="{{ skill.name }}">{{ skill.name }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted small-text">No sessions needed for this path.</p>
+    {% endif %}
+  </div>
+  <div class="next-session-grid">
+    <div class="next-session-stack" data-session-cards="{{ [plan.progress.total - plan.progress.done, 3] | min }}">
+      <section class="today next-session">
+        <header class="row-between session-header">
+          <div class="flex">
+            <span class="tile small-tile">{{ icon("i-clock") }}</span>
+            <div>
+              <h2 class="eyebrow">Next session</h2>
+              {% if next %}<p class="muted">{{ next.skill_name }}</p>{% endif %}
+            </div>
+          </div>
+          {% if next %}<span class="badge full">Session {{ next.number }} of {{ next.total }}</span>{% endif %}
+        </header>
+        {% if next %}
+          {% set session_date = dates.get(next.key, on) %}
+          <h3 class="lesson-title">{{ next.title }}</h3>
+          <p class="muted session-schedule"><time datetime="{{ session_date.isoformat() }}">{{ session_date.strftime("%a, %d %b %Y") }}</time> · {{ duration(session_minutes) }}</p>
+          {{ study_with(skill_resources[next.skill_name], rows=true) }}
+          <div class="session-actions"><button hx-post="{{ base }}/lessons/{{ next.key }}/done">{{ icon("i-check") }}Mark as done</button><a class="ghost" href="#skill-gap">Explain this step</a></div>
+        {% else %}
+          {% if plan.progress.total %}
+          <div class="complete-ring">{{ icon("i-check") }}</div><h3>Look how far you’ve come.</h3>
+          <p class="muted">Every session complete. {{ plan.progress.finished_skills | length }} skills finished · {{ plan.progress.done }} / {{ plan.progress.total }} sessions complete.</p>
+          {% elif plan.gap %}
+          <h3>Nothing to learn for this goal.</h3><p class="muted">You already know everything this goal needs. Edit your goal or add another skill.</p>
+          {% else %}
+          <h3>Your path starts here.</h3><p class="muted">No skills in this plan yet. Add a skill or update your goal.</p>
+          {% endif %}
+          <a class="ghost" href="#profile-editor" data-edit-profile>Choose a new goal{{ icon("i-arrow") }}</a>
+        {% endif %}
+      </section>
+    </div>
+    <section class="route-card" id="route" aria-labelledby="route-title">
+      <div class="row-between route-heading"><h2 id="route-title">Your route</h2><span class="badge skip">{{ plan_stats.known_skills }} foundation{{ "s" if plan_stats.known_skills != 1 }} already known</span></div>
+      <div class="route-scroll" tabindex="0" role="region" aria-label="Your route timeline">
+        <ol class="timeline">
+          {% for skill in path_stages %}
+          <li class="path-item{{ ' next' if next and next.skill_id == skill.id }}">
+            <div class="progress-ring" role="img" aria-label="{{ skill.name }}, {{ skill.completed }} of {{ skill.total }} sessions complete">
+              <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18"/><circle class="arc" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="{{ skill.percent }} 100"/></svg>
+              <span class="ring-text">{% if skill.completed == skill.total %}{{ icon("i-check") }}{% else %}{{ skill.completed }}/{{ skill.total }}{% endif %}</span>
+            </div>
+            <div class="path-content">
+              <div class="row-between"><h3>{{ skill.name }}</h3><span class="badge {{ skill.tone }}">{{ 'Up next' if next and next.skill_id == skill.id else skill.status }}</span></div>
+              <p>{{ skill.completed }} / {{ skill.total }} sessions · {{ duration(skill.total * session_minutes) }}</p>
+              {% if skill.saved_minutes %}<span class="badge short">{% if skill.source_name %}{{ skill.source_name }} → {{ skill.name }}{% else %}Refresh{% endif %} · {{ skill.saved_percent }}% saved</span>{% endif %}
+            </div>
+          </li>
+          {% else %}
+          <li class="muted small-text">No sessions to schedule.</li>
+          {% endfor %}
+        </ol>
+      </div>
+    </section>
   </div>
 </section>
 
-<section class="card today">
-  <h2>Today</h2>
-  {% if next %}
-    <p class="muted">{{ on.strftime("%A, %d %b %Y") }} · {{ session_minutes }} minutes</p>
-    <p class="lesson-title">{{ next.skill_name }} — {{ next.title }}</p>
-    <p class="muted">Session {{ next.number }} of {{ next.total }} for this skill</p>
-    <button hx-post="{{ base }}/lessons/{{ next.key }}/done">Mark as done</button>
-  {% else %}
-    <p class="lesson-title">Path complete. Pick a new goal above.</p>
-  {% endif %}
-</section>
-
-<section class="card">
+{% include "_skill_graph.html" %}
+<section class="card gap-analysis" id="skill-gap">
   <h2>Gap analysis</h2>
-  <table>
-    <thead>
-      <tr><th scope="col">Skill</th><th scope="col">Plan</th><th scope="col">Why</th>
-        <th scope="col" class="num">Sessions</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
-    </thead>
-    <tbody>
-      {% for item in plan.gap %}
-      <tr>
-        <td>{{ item.name }}</td>
-        <td><span class="badge {{ item.transfer }}">{{ labels[item.transfer] }}</span></td>
-        <td>{{ item.reason }}
-          {% if item.sessions %}
-          <button class="secondary small" hx-post="{{ base }}/tutor/notes/{{ item.skill_id }}"
-                  hx-target="#note-{{ item.skill_id }}" hx-disabled-elt="this">
-            Explain<span class="htmx-indicator"> · thinking…</span>
-          </button>
-          <div id="note-{{ item.skill_id }}" aria-live="polite"></div>
-          {% endif %}
-        </td>
-        <td class="num">{{ item.sessions }}</td>
-        <td>
-          {% if item.skill_id in profile.added %}
-          <button class="secondary small" hx-post="{{ base }}/gap"
-                  hx-vals='{{ {"skill": item.name, "action": "reset"} | tojson }}'>Undo add</button>
-          {% else %}
-          <button class="secondary small" hx-post="{{ base }}/gap"
-                  hx-vals='{{ {"skill": item.name, "action": "remove"} | tojson }}'>Remove</button>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-
-  {% if removed %}
-  <p class="muted">Removed by you:
-    {% for name in removed %}
-    <button class="secondary small" hx-post="{{ base }}/gap"
-            hx-vals='{{ {"skill": name, "action": "reset"} | tojson }}'>Restore {{ name }}</button>
+  <p class="muted">Keep what matters. Add or remove skills any time.</p>
+  <div class="gap-list">
+    {% for item in plan.gap %}
+    <article class="gap-row gap-card">
+      <header class="gap-head">
+        <span class="tile">{{ icon("i-transfer" if item.transfer == "short" else "i-check" if item.transfer == "skip" else "i-code") }}</span>
+        <div class="gap-heading">
+          <h3>{{ item.name }}</h3>
+          <p>{{ item.sessions }} session{{ 's' if item.sessions != 1 }} · {{ duration(item.sessions * session_minutes) }}</p>
+        </div>
+        <span class="badge {{ item.transfer }}">{{ labels[item.transfer] }}</span>
+      </header>
+      <p class="gap-reason">{{ item.reason }}</p>
+      {{ study_with(skill_resources[item.name], rows=true) }}
+      <div class="row-actions">
+        {% if item.sessions %}
+        <button class="secondary small gap-explain" hx-post="{{ base }}/tutor/notes/{{ item.skill_id }}"
+                hx-target="#note-{{ item.skill_id }}" hx-disabled-elt="this"
+                data-explain aria-controls="note-{{ item.skill_id }}" aria-expanded="false">
+          {{ icon("i-spark") }}Explain{{ brain_loading() }}
+        </button>
+        {% endif %}
+        {% if item.skill_id in profile.added %}
+        <button class="secondary small" hx-post="{{ base }}/gap"
+                hx-vals='{{ {"skill": item.name, "action": "reset"} | tojson }}'>Undo add</button>
+        {% else %}
+        <button class="secondary small" hx-post="{{ base }}/gap"
+                hx-vals='{{ {"skill": item.name, "action": "remove"} | tojson }}'>Remove</button>
+        {% endif %}
+      </div>
+      {% if item.sessions %}<div id="note-{{ item.skill_id }}" aria-live="polite" hidden></div>{% endif %}
+    </article>
+    {% else %}
+    <div class="empty-state"><span class="tile">{{ icon("i-route") }}</span><h3>Your path starts here.</h3><p>No skills in this plan. Add a skill below or edit your goal.</p></div>
     {% endfor %}
-  </p>
-  {% endif %}
+  </div>
 
   <form class="inline-form" hx-post="{{ base }}/gap">
     <input type="hidden" name="action" value="add">
@@ -116,60 +207,50 @@
     <button type="submit" class="secondary">Add</button>
   </form>
 
+</section>
+
+<button type="button" class="tutor-launcher" data-open-tutor aria-label="Ask the tutor" aria-haspopup="dialog" aria-controls="tutor-chat">{{ icon("i-brain") }}<span>Ask the tutor</span></button>
+<dialog class="card tutor-dialog" id="tutor-chat" aria-labelledby="tutor-chat-title">
+  <header class="row-between tutor-chat-header"><div class="flex"><span class="tile small-tile">{{ icon("i-brain") }}</span><h2 id="tutor-chat-title">Ask the tutor</h2></div><button type="button" class="ghost small" data-close-tutor aria-label="Close tutor">{{ icon("i-close") }}</button></header>
+  <p class="helper">Suggestions never change your path automatically.</p>
+  <div class="tutor-thread" id="tutor-reply" role="log" aria-label="Tutor conversation" aria-live="polite"></div>
   {% if profile.goal_kind == "project" %}
-  <p>
-    <button class="secondary" hx-post="{{ base }}/tutor/project" hx-target="#project-read"
-            hx-disabled-elt="this">
-      Find skills the project implies<span class="htmx-indicator"> · thinking…</span>
-    </button>
-  </p>
-  <div id="project-read" aria-live="polite"></div>
+  <details class="tutor-project"><summary>Skills for your project</summary>
+    <button class="secondary small" hx-post="{{ base }}/tutor/project" hx-target="#project-read" hx-disabled-elt="this">Find skills the project implies{{ brain_loading() }}</button>
+    <div id="project-read" aria-live="polite"></div>
+  </details>
   {% endif %}
-</section>
-
-<section class="card">
-  <h2>Argue about the order</h2>
-  <p class="muted">Disagree with the order? Tell the tutor. It can agree and propose a new order, but the
-    skill graph checks every proposal: a skill never comes before one it builds on.</p>
-  <form hx-post="{{ base }}/tutor/argue" hx-target="#tutor-reply" hx-disabled-elt="find button">
-    <label>Your argument
+  <form class="tutor-chat-form" hx-post="{{ base }}/tutor/argue" hx-target="#tutor-reply" hx-swap="beforeend" hx-disabled-elt="find button" data-tutor-chat>
+    <label>What would you change?
       <textarea name="message" rows="2" required maxlength="500"
-                placeholder="e.g. I want to start with Docker, my team needs it next week"></textarea>
+                placeholder="e.g. I want to start with Docker, my team needs it next week" autofocus></textarea>
     </label>
-    <button type="submit">Ask the tutor<span class="htmx-indicator"> · thinking…</span></button>
+    <button type="submit">Send{{ icon("i-arrow") }}{{ brain_loading() }}</button>
+    <p class="helper" data-chat-error role="alert" hidden></p>
   </form>
-  <div id="tutor-reply" aria-live="polite"></div>
-</section>
+  <div class="hint-box tutor-assurance"><h3>Every suggestion is checked against the graph.</h3><p>If a suggested order breaks a prerequisite, it cannot be applied. Your plan stays available when the tutor is offline.</p></div>
+</dialog>
 
-<section class="card">
+<section class="card path-card" id="learning-path">
   <h2>Learning path</h2>
+  <details class="detail-disclosure" open><summary>Sessions &amp; date preview</summary>
   {% if profile.order %}
   <p class="muted">You chose this order.
     <button class="secondary small" hx-post="{{ base }}/order">Back to the graph's order</button></p>
   {% endif %}
-  <table>
-    <thead>
-      <tr><th scope="col">When</th><th scope="col">Skill</th><th scope="col">Session</th>
-        <th scope="col"><span class="visually-hidden">Status</span></th></tr>
-    </thead>
-    <tbody>
-      {% for lesson in plan.lessons %}
-      {% set is_done = lesson.key in plan.done %}
-      <tr class="{{ 'done' if is_done }}{{ ' next' if next and lesson.key == next.key }}">
-        <td>{{ dates[lesson.key].strftime("%a %d %b") if lesson.key in dates else "done" }}</td>
-        <td>{{ lesson.skill_name }} <span class="muted">{{ lesson.number }}/{{ lesson.total }}</span></td>
-        <td>{{ lesson.title }}</td>
-        <td>
-          {% if is_done %}
-          <button class="secondary small" hx-post="{{ base }}/lessons/{{ lesson.key }}/undo">Undo</button>
-          {% endif %}
-        </td>
-      </tr>
-      {% else %}
-      <tr><td colspan="4">Nothing to learn: you already know everything this goal needs.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <ol class="sessions">
+    {% for lesson in plan.lessons %}
+    {% set is_done = lesson.key in plan.done %}
+    <li class="session-row{{ ' done' if is_done }}{{ ' next' if next and lesson.key == next.key }}">
+      {% set session_date = completion_dates[lesson.key] if is_done else dates[lesson.key] %}
+      <div class="session-date{{ ' completed-date' if is_done }}"><time datetime="{{ session_date.isoformat() }}" aria-label="{{ 'Completed' if is_done else 'Scheduled' }} {{ session_date.strftime('%d %B %Y') }}">{{ session_date.strftime("%a") }}<strong>{{ session_date.strftime("%d") }}</strong>{{ session_date.strftime("%b") }}</time></div>
+      <div class="session-copy"><h3>{{ lesson.title }}</h3><p>{{ lesson.skill_name }} · Session {{ lesson.number }} of {{ lesson.total }} · {{ session_minutes }} min</p>{{ study_with(skill_resources[lesson.skill_name]) }}</div>
+      {% if is_done %}<button class="secondary small" hx-post="{{ base }}/lessons/{{ lesson.key }}/undo">Undo</button>{% elif next and lesson.key == next.key %}<span class="badge skip">Up next</span>{% endif %}
+    </li>
+    {% else %}
+    <li>Nothing to learn: you already know everything this goal needs.</li>
+    {% endfor %}
+  </ol>
 
   <form class="inline-form" hx-get="{{ base }}/plan">
     <label>Preview the plan as of
@@ -177,4 +258,6 @@
     </label>
     <button type="submit" class="secondary">Show</button>
   </form>
+  </details>
+  <details class="detail-disclosure"><summary>How study effort is calculated</summary><p>Weeks assume one {{ session_minutes }}-minute session on each weekday. Savings compare assigned sessions with a full course for each skill to learn; already-known foundations are excluded. Shorter courses include transfer credit and refreshers.</p></details>
 </section>

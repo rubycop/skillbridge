@@ -1,0 +1,27 @@
+{% from "_ui.html" import icon %}
+<div class="row-between"><h2 id="saved-title">Pick up your path.</h2><span class="badge">{{ profiles | length }} profile{{ "s" if profiles | length != 1 }}</span></div>
+<p class="muted small-text">Your skills and goals, kept together.</p>
+{% if deleted_name is defined %}<p class="notice success" role="status" tabindex="-1" data-profile-deleted>Deleted {{ deleted_name }}.</p>{% endif %}
+{% if profiles %}
+<ul class="profiles">
+  {% for profile in profiles %}
+  <li>
+    <div class="saved-profile-row">
+      <a href="/profiles/{{ profile.id }}">
+        <span class="tile small-tile">{{ icon("i-route") }}</span>
+        <span><strong>{{ profile.name }}</strong><small>{{ profile.goal_value | truncate(60) }}</small></span>
+        <span class="arrow-box">{{ icon("i-arrow") }}</span>
+      </a>
+      <button type="button" class="arrow-box secondary" aria-label="Delete {{ profile.name }}" title="Delete {{ profile.name }}" aria-controls="delete-profile-{{ profile.id }}" aria-expanded="false" data-delete-profile>{{ icon("i-trash") }}</button>
+    </div>
+    <form id="delete-profile-{{ profile.id }}" class="delete-profile-form" method="post" action="/profiles/{{ profile.id }}/delete" hx-post="/profiles/{{ profile.id }}/delete" hx-target="#saved-profiles" hx-disabled-elt="find button" aria-labelledby="delete-question-{{ profile.id }}" hidden>
+      <p id="delete-question-{{ profile.id }}">Delete {{ profile.name }} and its progress?</p>
+      <button type="submit" class="danger small">Delete</button>
+      <button type="button" class="secondary small" data-cancel-delete>Cancel</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="empty-state"><span class="tile">{{ icon("i-route") }}</span><h3>Your path starts here.</h3><p class="muted small-text">No saved profiles yet. Create a learning path to get started.</p></div>
+{% endif %}

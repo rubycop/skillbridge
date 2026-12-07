@@ -1,6 +1,7 @@
 import pytest
 
-from bridge.graph import Skill, SkillGraph, load_graph
+from bridge.data import load_graph
+from bridge.graph import Skill, SkillGraph
 
 
 @pytest.fixture

@@ -5,5 +5,15 @@
   "DevOps engineer": ["Linux", "Bash", "Docker", "Kubernetes", "Terraform", "AWS", "GitHub Actions", "Grafana"],
   "AI engineer": ["Python", "AI Engineering", "Prompt Engineering", "RAG", "LangChain", "OpenAI API", "FastAPI"],
   "Mobile developer (Flutter)": ["Dart", "Flutter", "Firebase", "REST API", "Git"],
-  "QA automation engineer": ["Automation Testing", "Playwright", "Postman", "JavaScript", "GitHub Actions"]
+  "QA automation engineer": ["Automation Testing", "Playwright", "Postman", "JavaScript", "GitHub Actions"],
+  "Java backend developer (Spring)": ["Java", "Spring Boot", "PostgreSQL", "REST API", "Docker", "Git"],
+  ".NET developer": ["C#", ".NET", ".NET Core", "MSSQL", "REST API", "Docker", "Git"],
+  "PHP developer (Laravel)": ["PHP", "Laravel", "MySQL", "REST API", "Docker", "Git"],
+  "Go backend developer": ["Golang", "PostgreSQL", "REST API", "Docker", "Git", "Linux"],
+  "Data engineer": ["Data Engineering", "Python", "SQL", "PostgreSQL", "Pandas", "AWS S3", "Docker"],
+  "Data analyst": ["Data Analytics", "SQL", "Python", "Pandas", "Microsoft Power BI", "Tableau"],
+  "Cloud engineer (AWS)": ["AWS", "AWS S3", "AWS Lambda", "Linux", "Terraform", "Docker", "GitHub Actions"],
+  "Android developer (Kotlin)": ["Android", "Kotlin", "Firebase", "REST API", "Git"],
+  "Mobile developer (React Native)": ["JavaScript", "TypeScript", "React.js", "React Native", "REST API", "Jest", "Git"],
+  "Database engineer": ["SQL", "PostgreSQL", "MySQL", "Redis", "Linux", "Git"]
 }
