@@ -1,0 +1,3 @@
+# Vendored library and Jinja templates (Prettier's HTML parser breaks {% %} / {{ }}).
+src/bridge/static/htmx.min.js
+src/bridge/templates/
