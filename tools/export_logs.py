@@ -76,6 +76,8 @@ def scrubber(ids: set[str]):
         rf"(?:[A-Za-z]:|/[A-Za-z])?{sep}?{re.escape(home.parent.name)}{sep}{re.escape(user)}"
     )
     patterns.append(rf"\b{re.escape(user)}\b")
+    # Anything shaped like a token, even a docs example, so no real-looking key is published.
+    patterns.append(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[\w-]{20,})")
     pattern = re.compile("|".join(patterns), re.IGNORECASE)
 
     def scrub(text: str) -> str:
