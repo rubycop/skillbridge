@@ -4,19 +4,21 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
-function loadScript(name) {
+function loadScript(name, elements = {}) {
   const listeners = {};
   function addEventListener(name, handler) {
     (listeners[name] ??= []).push(handler);
   }
   const document = {
-    querySelector: () => null,
+    querySelector: (selector) => elements[selector] ?? null,
     querySelectorAll: () => [],
     addEventListener,
     body: { addEventListener },
   };
   const context = vm.createContext({
     Event,
+    setTimeout,
+    clearTimeout,
     document,
     listeners,
     window: { devicePixelRatio: 1, addEventListener() {} },
@@ -31,6 +33,227 @@ function loadScript(name) {
   );
   return context;
 }
+
+function pathViewsFixture(startMonth = 1) {
+  function control(dataset) {
+    return {
+      dataset,
+      listeners: {},
+      addEventListener(name, handler) {
+        this.listeners[name] = handler;
+      },
+      setAttribute(name, value) {
+        this[name] = value;
+      },
+      focus() {
+        this.focused = true;
+      },
+      click() {
+        this.listeners.click();
+      },
+    };
+  }
+  const buttons = ['list', 'calendar'].map((pathView) => control({ pathView }));
+  const controls = { hidden: true, querySelectorAll: () => buttons };
+  const navigation = Array.from({ length: 3 }, (_, month) =>
+    [-1, 1].map((step) =>
+      Object.assign(control({ calendarStep: String(step) }), {
+        disabled: month + step < 0 || month + step > 2,
+      }),
+    ),
+  );
+  const months = navigation.map((buttons, index) => ({
+    hidden: index !== startMonth,
+    querySelector: () => buttons.find((button) => !button.disabled),
+  }));
+  const calendar = {
+    hidden: true,
+    dataset: { startMonth: String(startMonth) },
+    querySelectorAll: (selector) =>
+      selector === '[data-calendar-month]' ? months : navigation.flat(),
+  };
+  const list = { hidden: false };
+  const path = {
+    dataset: {},
+    querySelector: (selector) =>
+      ({
+        '[data-path-switch]': controls,
+        '#path-list': list,
+        '#path-calendar': calendar,
+      })[selector],
+  };
+  const root = {
+    id: 'plan',
+    querySelector: (selector) => (selector === '#learning-path' ? path : null),
+    querySelectorAll: () => [],
+  };
+  return { root, path, buttons, controls, calendar, list, months, navigation };
+}
+
+test('learning path toggles views, saves the choice and restores it after a plan swap', () => {
+  const context = loadScript('ui.js');
+  const saved = new Map();
+  context.window.localStorage = {
+    getItem: (key) => saved.get(key),
+    setItem: (key, value) => saved.set(key, value),
+  };
+  const first = pathViewsFixture();
+  context.mountPathViews(first.root);
+  assert.equal(first.controls.hidden, false);
+  assert.equal(first.list.hidden, false);
+  assert.equal(first.calendar.hidden, true);
+  assert.equal(first.buttons[0]['aria-pressed'], 'true');
+  first.buttons[1].click();
+  assert.equal(first.list.hidden, true);
+  assert.equal(first.calendar.hidden, false);
+  assert.equal(first.buttons[0]['aria-pressed'], 'false');
+  assert.equal(first.buttons[1]['aria-pressed'], 'true');
+  assert.equal(saved.get('learning-path-view'), 'calendar');
+  const click = first.buttons[1].listeners.click;
+  context.mountPathViews(first.root);
+  assert.equal(first.buttons[1].listeners.click, click);
+
+  const swapped = pathViewsFixture(2);
+  context.listeners['htmx:afterSwap'][0]({ target: swapped.root });
+  assert.equal(swapped.list.hidden, true);
+  assert.equal(swapped.calendar.hidden, false);
+  assert.deepEqual(
+    swapped.months.map((month) => month.hidden),
+    [true, true, false],
+  );
+  swapped.buttons[0].click();
+  assert.equal(swapped.list.hidden, false);
+  assert.equal(swapped.buttons[0]['aria-pressed'], 'true');
+  assert.equal(saved.get('learning-path-view'), 'list');
+  const reload = pathViewsFixture();
+  context.mountPathViews(reload.root);
+  assert.equal(reload.calendar.hidden, true);
+});
+
+test('learning path tolerates blocked storage and invalid saved values', () => {
+  const context = loadScript('ui.js');
+  for (const storage of [
+    {
+      getItem() {
+        throw new Error('blocked');
+      },
+      setItem() {
+        throw new Error('blocked');
+      },
+    },
+    { getItem: () => 'invalid', setItem() {} },
+  ]) {
+    context.window.localStorage = storage;
+    const fixture = pathViewsFixture();
+    context.mountPathViews(fixture.root);
+    assert.equal(fixture.list.hidden, false);
+    assert.doesNotThrow(() => fixture.buttons[1].click());
+    assert.equal(fixture.calendar.hidden, false);
+  }
+});
+
+test('calendar navigation starts on the next session month and stops at both ends', () => {
+  const context = loadScript('ui.js');
+  const fixture = pathViewsFixture();
+  context.mountPathViews(fixture.root);
+  fixture.navigation[1][0].click();
+  assert.deepEqual(
+    fixture.months.map((month) => month.hidden),
+    [false, true, true],
+  );
+  assert.equal(fixture.navigation[0][1].focused, true);
+  fixture.navigation[0][0].click();
+  assert.equal(fixture.months[0].hidden, false);
+  fixture.navigation[0][1].click();
+  fixture.navigation[1][1].click();
+  assert.deepEqual(
+    fixture.months.map((month) => month.hidden),
+    [true, true, false],
+  );
+  assert.equal(fixture.navigation[2][0].focused, true);
+  fixture.navigation[2][1].click();
+  assert.equal(fixture.months[2].hidden, false);
+});
+
+test('calendar more button expands and collapses only its day, including after a swap', () => {
+  const { listeners } = loadScript('ui.js');
+  function day(count) {
+    const chips = Array.from({ length: count }, () => ({ hidden: true }));
+    return {
+      chips,
+      dataset: { calendarMore: String(count) },
+      'aria-expanded': 'false',
+      textContent: `+${count} more`,
+      getAttribute(name) {
+        return this[name];
+      },
+      setAttribute(name, value) {
+        this[name] = value;
+      },
+      closest(selector) {
+        assert.equal(selector, '.calendar-day');
+        return {
+          querySelectorAll(selector) {
+            assert.equal(selector, '[data-calendar-extra]');
+            return chips;
+          },
+        };
+      },
+    };
+  }
+  const first = day(24);
+  const other = day(1);
+  const click = (button) => {
+    for (const handler of listeners.click)
+      handler({
+        target: {
+          closest: (selector) =>
+            selector === '[data-calendar-more]' ? button : null,
+        },
+      });
+  };
+  for (const button of [first, day(4)]) {
+    click(button);
+    assert.equal(button['aria-expanded'], 'true');
+    assert.equal(button.textContent, 'Show fewer');
+    assert.ok(button.chips.every((chip) => !chip.hidden));
+    assert.ok(other.chips.every((chip) => chip.hidden));
+    click(button);
+    assert.equal(button['aria-expanded'], 'false');
+    assert.equal(button.textContent, `+${button.dataset.calendarMore} more`);
+    assert.ok(button.chips.every((chip) => chip.hidden));
+  }
+});
+
+test('saved-time tooltip dismisses with Escape and reopens on hover or keyboard focus', () => {
+  let dismissed = false;
+  const help = {
+    setAttribute(name) {
+      assert.equal(name, 'data-tooltip-dismissed');
+      dismissed = true;
+    },
+    removeAttribute(name) {
+      assert.equal(name, 'data-tooltip-dismissed');
+      dismissed = false;
+    },
+  };
+  const { listeners } = loadScript('ui.js', {
+    '.metric-help:is(:hover, :focus-within)': help,
+  });
+  const target = {
+    closest: (selector) => (selector === '.metric-help' ? help : null),
+  };
+  for (const name of ['pointerover', 'focusin']) {
+    for (const handler of listeners.keydown) handler({ key: 'Enter', target });
+    assert.equal(dismissed, false);
+    for (const handler of listeners.keydown) handler({ key: 'Escape', target });
+    assert.equal(dismissed, true);
+    for (const handler of listeners[name]) {
+      handler({ target });
+    }
+    assert.equal(dismissed, false);
+  }
+});
 
 test('flow lines and arrowheads follow the destination status and preserve transfer dashes', () => {
   const { drawSkillFlow } = loadScript('skill-graph.js');
@@ -185,10 +408,53 @@ test('route initialization scrolls only its region to the current stage', () => 
   };
   mountRoute({ querySelector: () => route });
   assert.equal(route.scrollTop, 260);
+  const focused = { getBoundingClientRect: () => ({ top: 480 }) };
+  route.querySelector = (selector) =>
+    selector.includes('aria-current') ? focused : current;
+  mountRoute({ querySelector: () => route });
+  assert.equal(route.scrollTop, 380);
   route.querySelector = () => null;
   mountRoute({ querySelector: () => route });
-  assert.equal(route.scrollTop, 260);
+  assert.equal(route.scrollTop, 380);
   assert.doesNotThrow(() => mountRoute({ querySelector: () => null }));
+});
+
+test('session and gap explanations expand and toggle their own notes', () => {
+  for (const id of ['note-session-12', 'note-12']) {
+    const { document, listeners } = loadScript('ui.js');
+    const button = {
+      getAttribute: () => id,
+      setAttribute(name, value) {
+        this[name] = value;
+      },
+    };
+    const note = {
+      id,
+      hidden: true,
+      querySelector: (selector) =>
+        selector === '[data-note-loaded]' ? {} : null,
+      querySelectorAll: () => [],
+    };
+    document.querySelector = (selector) => {
+      assert.equal(selector, `[data-explain][aria-controls="${id}"]`);
+      return button;
+    };
+    document.getElementById = () => note;
+    listeners['htmx:afterSwap'][0]({ target: note });
+    assert.equal(note.hidden, false);
+    assert.equal(button['aria-expanded'], 'true');
+    let prevented = false;
+    listeners.click[2]({
+      target: { closest: () => button },
+      preventDefault() {
+        prevented = true;
+      },
+      stopPropagation() {},
+    });
+    assert.equal(prevented, true);
+    assert.equal(note.hidden, true);
+    assert.equal(button['aria-expanded'], 'false');
+  }
 });
 
 function profileFixture({ editor = false } = {}) {
@@ -795,4 +1061,154 @@ test('section nav observes the combined card and stays active through its route 
     { target: sections[1], isIntersecting: true },
   ]);
   assert.deepEqual(active(), [links[1]]);
+});
+
+test('new tutor replies retire older proposals, cap the thread and scroll to the latest message', () => {
+  const { document, listeners } = loadScript('ui.js');
+  document.createElement = () => ({});
+  const children = Array.from({ length: 52 }, (_, index) => ({
+    tutor: index % 2 === 1,
+    proposal: {
+      removed: false,
+      remove() {
+        this.removed = true;
+      },
+    },
+    querySelector() {
+      return this.proposal;
+    },
+    adjustment: {
+      textContent: 'Add Docker',
+      replaceWith(text) {
+        this.replacement = text;
+      },
+    },
+    querySelectorAll() {
+      return [this.adjustment];
+    },
+    remove() {
+      children.splice(children.indexOf(this), 1);
+    },
+  }));
+  const replies = children.filter((child) => child.tutor);
+  const target = {
+    id: 'tutor-reply',
+    children,
+    get firstElementChild() {
+      return children[0];
+    },
+    querySelector: () => null,
+    querySelectorAll: (selector) =>
+      selector === '.tutor-bubble' ? replies : [],
+    scrollHeight: 1000,
+  };
+  listeners['htmx:afterSwap'][0]({ target });
+  assert.equal(children.length, 50);
+  assert.ok(replies.slice(0, -1).every((reply) => reply.proposal.removed));
+  assert.equal(replies.at(-1).proposal.removed, false);
+  assert.ok(
+    replies
+      .slice(0, -1)
+      .every(
+        (reply) => reply.adjustment.replacement.textContent === 'Add Docker',
+      ),
+  );
+  assert.equal(replies.at(-1).adjustment.replacement, undefined);
+  assert.equal(target.scrollTop, target.scrollHeight);
+});
+
+test('opening the persisted tutor conversation shows its most recent messages', () => {
+  const { document, listeners } = loadScript('ui.js');
+  const thread = { scrollHeight: 1200 };
+  const dialog = {
+    showModal() {
+      this.open = true;
+    },
+    querySelector: () => thread,
+  };
+  document.getElementById = () => dialog;
+  listeners.click[1]({
+    target: { closest: (selector) => selector === '[data-open-tutor]' },
+  });
+  assert.equal(dialog.open, true);
+  assert.equal(thread.scrollTop, 1200);
+});
+
+test('applying a tutor adjustment keeps the dialog open after the plan swaps', () => {
+  const { document, listeners } = loadScript('ui.js', {
+    '.request-loading': { hidden: true },
+    '.request-error': { hidden: true },
+  });
+  const thread = { scrollHeight: 1200 };
+  const input = {
+    focus() {
+      this.focused = true;
+    },
+  };
+  const dialog = {
+    showModal() {
+      this.open = true;
+    },
+    querySelector: (selector) =>
+      selector === '.tutor-thread' ? thread : input,
+  };
+  document.getElementById = () => dialog;
+  const plan = {
+    id: 'plan',
+    setAttribute() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const button = {
+    matches: (selector) => selector === '[data-path-adjustment]',
+    closest: () => ({ open: true }),
+  };
+  listeners['htmx:beforeRequest'][0]({ detail: { elt: button, target: plan } });
+  listeners['htmx:afterSwap'][0]({ target: plan });
+  assert.equal(dialog.open, true);
+  assert.equal(thread.scrollTop, 1200);
+  assert.equal(input.focused, true);
+  dialog.open = false;
+  listeners['htmx:afterSwap'][0]({ target: plan });
+  assert.equal(dialog.open, false);
+});
+
+test('chat sends append user text safely and restore failed messages for retry', () => {
+  const { document, listeners } = loadScript('ui.js', {
+    '.request-loading': { hidden: true },
+    '.request-error': { hidden: true },
+  });
+  const error = { hidden: false };
+  const input = { value: '<hello>', focus() {} };
+  const form = {
+    dataset: {},
+    elements: { message: input },
+    matches: (selector) => selector === '[data-tutor-chat]',
+    closest: () => ({ open: true }),
+    querySelector: () => error,
+  };
+  const bubbles = [];
+  const target = {
+    append: (bubble) => bubbles.push(bubble),
+    setAttribute() {},
+    removeAttribute() {},
+  };
+  document.createElement = () => ({});
+  const detail = { elt: form, target, xhr: { status: 500 } };
+  listeners['htmx:beforeRequest'][0]({ detail });
+  assert.equal(bubbles.length, 1);
+  assert.equal(bubbles[0].textContent, '<hello>');
+  assert.equal(bubbles[0].className, 'chat-bubble user-bubble');
+  assert.equal(input.value, '');
+  assert.equal(error.hidden, true);
+  listeners['htmx:afterRequest'][0]({ detail });
+  assert.equal(input.value, '<hello>');
+  assert.equal(error.hidden, false);
+  assert.match(error.textContent, /could not be sent/);
+  assert.equal(form.dataset.sentMessage, undefined);
+  listeners['htmx:beforeRequest'][0]({ detail });
+  detail.xhr.status = 200;
+  listeners['htmx:afterRequest'][0]({ detail });
+  assert.equal(input.value, '');
+  assert.equal(error.hidden, true);
 });

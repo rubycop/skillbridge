@@ -8,7 +8,7 @@ from sqlmodel import select
 from bridge import services
 from bridge.data import load_graph
 from bridge.main import app
-from bridge.models import Completion, Profile, ProfileSkill
+from bridge.models import Completion, Profile, ProfileSkill, TutorMessage
 from bridge.planner import missed_days
 from bridge.tutor import Tutor, get_tutor
 
@@ -32,6 +32,57 @@ def test_profile_round_trip(client, profile_id):
     assert body["goal_value"] == "Next.js"
     assert {s["skill_id"] for s in body["skills"]} == {7, 10}
     assert all(set(skill) == {"skill_id", "level"} for skill in body["skills"])
+
+
+def test_complete_skill_api_returns_only_new_lessons_and_updates_plan(client, profile_id):
+    url = f"/api/profiles/{profile_id}"
+    plan = client.get(f"{url}/plan").json()
+    first = plan["progress"]["next"]
+    skill_id = first["skill_id"]
+    client.post(f"{url}/lessons/{first['key']}/done")
+    response = client.post(f"{url}/skills/{skill_id}/done", params={"today": "2020-01-01"})
+    assert response.status_code == 200
+    done = response.json()
+    expected = [
+        lesson
+        for lesson in plan["lessons"]
+        if lesson["skill_id"] == skill_id and lesson["key"] != first["key"]
+    ]
+    assert done["completed"] == expected
+    assert set(done["plan"]["done"]) == {first["key"], *(lesson["key"] for lesson in expected)}
+    assert skill_id in done["plan"]["progress"]["finished_skills"]
+    assert done["plan"]["progress"]["next"]["skill_id"] != skill_id
+    assert client.post(f"{url}/skills/{skill_id}/done").status_code == 422
+    assert client.post(f"{url}/skills/-1/done").status_code == 422
+    assert client.post("/api/profiles/999999/skills/1/done").status_code == 404
+    assert client.get(f"{url}/plan").json() == done["plan"]
+
+
+def test_replace_gap_validates_before_writing_and_returns_one_combined_diff(client, profile_id):
+    graph = load_graph()
+    node, docker = graph.find("Node.js").id, graph.find("Docker").id
+    url = f"/api/profiles/{profile_id}"
+    before = client.get(f"{url}/plan").json()
+    for source, target in [
+        (node, None),
+        (node, -1),
+        (node, graph.find("Vue.js").id),
+        (node, graph.find("Next.js").id),
+        (docker, graph.find("SQL").id),
+    ]:
+        result = client.post(
+            f"{url}/gap", json={"skill_id": source, "action": "replace", "replacement_id": target}
+        )
+        assert result.status_code == 422
+        assert client.get(f"{url}/plan").json() == before
+    applied = client.post(
+        f"{url}/gap", json={"skill_id": node, "action": "replace", "replacement_id": docker}
+    )
+    assert applied.status_code == 200
+    assert applied.json()["diff"]["added"] == ["Docker"]
+    assert applied.json()["diff"]["removed"] == ["Node.js"]
+    assert client.get(url).json()["added"] == [docker]
+    assert client.get(url).json()["removed"] == [node]
 
 
 def test_legacy_years_are_ignored_on_create_and_update(client):
@@ -61,12 +112,17 @@ def test_delete_profile_returns_204_and_deletes_only_its_rows(client, db, profil
     for current in (url, f"/api/profiles/{other_id}"):
         key = client.get(f"{current}/plan").json()["progress"]["next"]["key"]
         assert client.post(f"{current}/lessons/{key}/done").status_code == 200
+        assert (
+            client.post(f"{current}/tutor/argue", json={"message": "Docker first"}).status_code
+            == 200
+        )
     response = client.delete(url)
     assert response.status_code == 204
     assert response.content == b""
     assert db.get(Profile, profile_id) is None
     assert {s.profile_id for s in db.exec(select(ProfileSkill)).all()} == {other_id}
     assert {c.profile_id for c in db.exec(select(Completion)).all()} == {other_id}
+    assert {m.profile_id for m in db.exec(select(TutorMessage)).all()} == {other_id}
     assert client.get(url).status_code == 404
     assert client.get(f"{url}/plan").status_code == 404
     assert client.delete(url).status_code == 404

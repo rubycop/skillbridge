@@ -3,7 +3,15 @@ from datetime import date
 from sqlmodel import Session, SQLModel, create_engine
 
 from bridge import db, services
-from bridge.models import Completion, Profile, ProfileIn, ProfileSkill, SkillLevel
+from bridge.models import (
+    ChatRole,
+    Completion,
+    Profile,
+    ProfileIn,
+    ProfileSkill,
+    SkillLevel,
+    TutorMessage,
+)
 from bridge.planner import GoalKind
 
 
@@ -73,4 +81,57 @@ def test_create_tables_initializes_an_empty_database(monkeypatch):
     with engine.connect() as connection:
         columns = connection.exec_driver_sql("PRAGMA table_info(profileskill)")
         assert {column[1] for column in columns} == {"profile_id", "skill_id", "level"}
+    engine.dispose()
+
+
+def test_create_tables_adds_chat_to_an_existing_database(monkeypatch):
+    engine = create_engine("sqlite://")
+    monkeypatch.setattr(db, "engine", engine)
+    SQLModel.metadata.create_all(engine, tables=[Profile.__table__])
+    with Session(engine) as session:
+        profile = Profile(name="Existing", goal_kind=GoalKind.STACK, goal_value="Docker")
+        session.add(profile)
+        session.commit()
+        profile_id = profile.id
+    db.create_tables()
+    db.create_tables()
+    with Session(engine) as session:
+        session.add(TutorMessage(profile_id=profile_id, role=ChatRole.USER, text="Docker first"))
+        session.commit()
+        profile = session.get(Profile, profile_id)
+        assert profile.name == "Existing"
+        assert profile.tutor_messages[0].text == "Docker first"
+    engine.dispose()
+
+
+def test_create_tables_adds_adjustments_without_losing_chat(monkeypatch):
+    engine = create_engine("sqlite://")
+    monkeypatch.setattr(db, "engine", engine)
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        profile = services.create_profile(
+            session, ProfileIn(name="Existing", goal_kind=GoalKind.STACK, goal_value="Docker")
+        )
+        profile_id = profile.id
+        session.add(TutorMessage(profile_id=profile_id, role=ChatRole.TUTOR, text="Old reply"))
+        session.commit()
+    with engine.begin() as connection:
+        connection.exec_driver_sql("ALTER TABLE tutormessage DROP COLUMN adjustments")
+    db.create_tables()
+    db.create_tables()
+    with Session(engine) as session:
+        profile = session.get(Profile, profile_id)
+        assert profile.tutor_messages[0].text == "Old reply"
+        assert profile.tutor_messages[0].adjustments == {}
+        session.add(
+            TutorMessage(
+                profile_id=profile_id,
+                role=ChatRole.TUTOR,
+                text="New reply",
+                adjustments={"add": [13]},
+            )
+        )
+        session.commit()
+        session.refresh(profile)
+        assert profile.tutor_messages[-1].adjustments == {"add": [13]}
     engine.dispose()

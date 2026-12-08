@@ -10,6 +10,8 @@ from datetime import date, timedelta
 from enum import StrEnum
 from itertools import count, takewhile
 
+from pydantic import BaseModel
+
 from bridge.data import load_families, load_roles
 from bridge.graph import SkillGraph
 
@@ -216,6 +218,80 @@ def path_skills(gap: Iterable[GapItem]) -> list[int]:
     return [item.skill_id for item in gap if item.sessions]
 
 
+class PathAdjustments(BaseModel, frozen=True):
+    add: tuple[int, ...] = ()
+    remove: tuple[int, ...] = ()
+    replace: tuple[tuple[int, int], ...] = ()
+
+
+def valid_adjustments(
+    graph: SkillGraph,
+    path: Sequence[int],
+    levels: Mapping[int, int],
+    *,
+    add: Sequence[str] = (),
+    remove: Sequence[str] = (),
+    replace: Sequence[tuple[str, str]] = (),
+) -> PathAdjustments:
+    """Resolve names and keep up to three independent edits of each kind; swaps win ties."""
+    present = set(path)
+    available = {s.id for s in graph if s.id not in present and levels.get(s.id, 0) < SOLID_LEVEL}
+    used: set[int] = set()
+    swaps: list[tuple[int, int]] = []
+    for old, new in replace:
+        source, target = graph.find(old), graph.find(new)
+        if (
+            source
+            and target
+            and source.id in present
+            and target.id in available
+            and not {source.id, target.id} & used
+            and len(swaps) < 3
+        ):
+            swaps.append((source.id, target.id))
+            used.update((source.id, target.id))
+
+    def keep(names: Sequence[str], allowed: set[int]) -> tuple[int, ...]:
+        result: list[int] = []
+        for name in names:
+            if (skill := graph.find(name)) and skill.id in allowed - used and len(result) < 3:
+                result.append(skill.id)
+                used.add(skill.id)
+        return tuple(result)
+
+    return PathAdjustments(add=keep(add, available), remove=keep(remove, present), replace=swaps)
+
+
+def mentioned_adjustments(
+    graph: SkillGraph, path: Sequence[int], levels: Mapping[int, int], message: str
+) -> PathAdjustments:
+    """Offline suggestions use only whole graph names and explicit removal or swap cues."""
+    mentioned = skills_mentioned(graph, message)
+    swaps: list[tuple[str, str]] = []
+    for old in mentioned:
+        for new in mentioned:
+            if old not in path or new in path:
+                continue
+            a, b = re.escape(graph[old].name), re.escape(graph[new].name)
+            if re.search(
+                rf"\b(?:replace|swap)\s+{a}\s+(?:with|for)\s+{b}(?!\w)"
+                rf"|(?<![\w.]){b}\s+instead of\s+{a}(?!\w)"
+                rf"|\binstead of\s+{a}\s+(?:with|use|learn|add)\s+{b}(?!\w)",
+                message,
+                re.IGNORECASE,
+            ):
+                swaps.append((graph[old].name, graph[new].name))
+    removal = re.search(r"\b(?:remove|skip|drop|don't need|without)\b", message, re.IGNORECASE)
+    return valid_adjustments(
+        graph,
+        path,
+        levels,
+        add=[graph[s].name for s in mentioned if s not in path],
+        remove=[graph[s].name for s in mentioned if s in path and removal],
+        replace=swaps,
+    )
+
+
 def builds_on(graph: SkillGraph, skill_ids: Sequence[int]) -> list[tuple[int, int]]:
     """(ancestor, descendant) pairs within the given skills."""
     present = set(skill_ids)
@@ -225,6 +301,17 @@ def builds_on(graph: SkillGraph, skill_ids: Sequence[int]) -> list[tuple[int, in
 def move_first(graph: SkillGraph, path: Sequence[int], first: Iterable[int]) -> list[int]:
     """The path with `first` moved as early as the graph allows; the rest keep their order."""
     return graph.order([*(s for s in first if s in path), *path])
+
+
+def keep_started_first(
+    path: Sequence[int], proposal: Sequence[int], started_skill_ids: Set[int]
+) -> list[int]:
+    """Pin started skills in current order; callers still enforce graph prerequisites."""
+    if sorted(proposal) != sorted(path):
+        return list(proposal)  # Leave malformed proposals for order_problems to reject.
+    return [s for s in path if s in started_skill_ids] + [
+        s for s in proposal if s not in started_skill_ids
+    ]
 
 
 def order_problems(graph: SkillGraph, path: Sequence[int], proposal: Sequence[int]) -> list[str]:
@@ -269,13 +356,24 @@ def earned_level(start: int, done: int, total: int) -> float:
     return start + (5 - start) * done / total if total else start
 
 
+def next_lesson(
+    lessons: Sequence[Lesson], done: Set[str], skill_id: int | None = None
+) -> Lesson | None:
+    """Choose a skill's first unfinished lesson, falling back to the plan's order."""
+    remaining = [lesson for lesson in lessons if lesson.key not in done]
+    return next(
+        (lesson for lesson in remaining if lesson.skill_id == skill_id),
+        next(iter(remaining), None),
+    )
+
+
 def progress(lessons: Sequence[Lesson], done: Set[str]) -> Progress:
     per_skill = Counter(lesson.skill_id for lesson in lessons)
     done_per_skill = Counter(lesson.skill_id for lesson in lessons if lesson.key in done)
     return Progress(
         done=sum(done_per_skill.values()),
         total=len(lessons),
-        next=next((lesson for lesson in lessons if lesson.key not in done), None),
+        next=next_lesson(lessons, done),
         finished_skills=tuple(s for s, n in per_skill.items() if done_per_skill[s] == n),
     )
 

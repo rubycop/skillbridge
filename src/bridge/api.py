@@ -22,6 +22,7 @@ from bridge.models import (
     ProfileIn,
     ProfileOut,
     ProjectReadOut,
+    SkillDoneOut,
 )
 from bridge.tutor import Tutor, get_tutor
 
@@ -98,6 +99,11 @@ def undo_lesson(key: str, profile: ProfileDep, db: SessionDep) -> PlanOut:
     return PlanOut.model_validate(services.undo_lesson(db, profile, key, date.today()))
 
 
+@router.post("/profiles/{profile_id}/skills/{skill_id}/done")
+def complete_skill(skill_id: int, profile: ProfileDep, db: SessionDep) -> SkillDoneOut:
+    return SkillDoneOut.model_validate(services.complete_skill(db, profile, skill_id, date.today()))
+
+
 @router.put("/profiles/{profile_id}/order")
 def set_order(data: OrderIn, profile: ProfileDep, db: SessionDep) -> PlanOut:
     return PlanOut.model_validate(services.set_order(db, profile, data.order, date.today()))
@@ -109,8 +115,8 @@ def explain(skill_id: int, profile: ProfileDep, tutor: TutorDep) -> NoteOut:
 
 
 @router.post("/profiles/{profile_id}/tutor/argue")
-def argue(data: ArgueIn, profile: ProfileDep, tutor: TutorDep) -> OrderReplyOut:
-    return OrderReplyOut.model_validate(services.argue(profile, data.message, tutor))
+def argue(data: ArgueIn, profile: ProfileDep, tutor: TutorDep, db: SessionDep) -> OrderReplyOut:
+    return OrderReplyOut.model_validate(services.argue(db, profile, data.message, tutor))
 
 
 @router.post("/profiles/{profile_id}/tutor/project")

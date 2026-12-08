@@ -1,9 +1,12 @@
 {# The #plan region: swapped whole by every HTMX action on the profile page. #}
 {% from "_ui.html" import icon, duration, brain_loading %}
+{% from "_path_adjustments.html" import adjustments_group %}
 {% from "_resources.html" import study_with %}
 {% set base = "/profiles/%d" % profile.id %}
 {% set labels = {"full": "Learn", "short": "Bridge", "skip": "Known"} %}
 {% set next = plan.progress.next %}
+{% set shown = shown_lesson %}
+{% set focus_query = "?focus=%d" % focus if focus is not none else "" %}
 
 <nav class="section-nav" aria-label="Learning path sections">
   <a href="#next-session" title="Next session" aria-current="location">{{ icon("i-clock") }}<span class="section-nav-label">Next session</span></a>
@@ -12,7 +15,7 @@
   <a href="#learning-path" title="Learning path">{{ icon("i-calendar") }}<span class="section-nav-label">Learning path</span></a>
 </nav>
 
-{% if error or diff or completed or order_changed or order_reset or plan.missed_days %}
+{% if error or diff or completed or completed_skill or order_changed or order_reset or plan.missed_days %}
 <div class="plan-notices">
   {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
 
@@ -44,7 +47,17 @@
         {% if skill_finished %}<div class="muted">{{ completed.skill_name }} is finished.</div>{% endif %}
       </div>
     </div>
-    <button type="button" class="secondary small" hx-post="{{ base }}/lessons/{{ completed.key }}/undo">{{ icon("i-undo") }}Undo</button>
+    <button type="button" class="secondary small" hx-post="{{ base }}/lessons/{{ completed.key }}/undo{{ focus_query }}">{{ icon("i-undo") }}Undo</button>
+  </div>
+  {% endif %}
+
+  {% if completed_skill %}
+  <div class="notice success lesson-complete">
+    <div class="flex" role="status">
+      <span class="tile small-tile">{{ icon("i-checks") }}</span>
+      <div><strong>{{ completed_skill[0].skill_name }} complete · {{ completed_skill | length }} session{{ 's' if completed_skill | length != 1 }} marked done</strong></div>
+    </div>
+    <button type="button" class="secondary small" hx-post="{{ base }}/skills/{{ completed_skill[0].skill_id }}/undo{{ focus_query }}" hx-vals='{{ {"keys": completed_skill | map(attribute="key") | list} | tojson }}'>{{ icon("i-undo") }}Undo</button>
   </div>
   {% endif %}
 
@@ -69,7 +82,7 @@
       </div>
       <details class="profile-editor" id="profile-editor" {{ 'open' if edit_error }}>
         <summary>{{ icon("i-edit") }}Profile settings</summary>
-        <form class="card profile-form" method="post" action="/profiles/{{ profile.id }}/edit" hx-post="/profiles/{{ profile.id }}/edit" hx-target="#plan">
+        <form class="card profile-form" method="post" action="{{ base }}/edit{{ focus_query }}" hx-post="{{ base }}/edit{{ focus_query }}" hx-target="#plan">
           {% include "_profile_fields.html" %}
           <div class="form-actions" data-step-submit><button type="button" class="secondary wizard-only" data-step="0" hidden>{{ icon("i-back") }}Back</button><button type="submit">Update my path{{ icon("i-arrow") }}</button></div>
         </form>
@@ -79,7 +92,7 @@
       <div class="kpi-strip">
         <div class="kpi"><strong>{{ plan_stats.weeks | round(1) }} wk</strong><small>Total plan length</small></div>
         <div class="kpi"><strong>{{ plan_stats.learning_skills }}</strong><small>Skills to learn</small></div>
-        <div class="kpi"><strong>{{ duration(plan_stats.saved_minutes) }}</strong><small>Saved by transfer / refresh</small></div>
+        <div class="kpi"><strong>{{ duration(plan_stats.saved_minutes) }}</strong><small>Saved by what you already know <span class="metric-help"><button type="button" class="ghost small" aria-label="About saved study time" aria-describedby="saved-time-help">{{ icon("i-info") }}</button><span role="tooltip" id="saved-time-help">Study time you skip because you already know a related skill (transfer) or part of this one (refresh): full courses minus the sessions assigned to you.</span></span></small></div>
       </div>
     </section>
   </div>
@@ -109,18 +122,24 @@
           <div class="flex">
             <span class="tile small-tile">{{ icon("i-clock") }}</span>
             <div>
-              <h2 class="eyebrow">Next session</h2>
-              {% if next %}<p class="muted">{{ next.skill_name }}</p>{% endif %}
+              <h2 class="eyebrow">{{ "Next in " ~ shown.skill_name if focus is not none else "Next session" }}</h2>
+              {% if shown %}<p class="muted">{{ shown.skill_name }}</p>{% endif %}
             </div>
           </div>
-          {% if next %}<span class="badge full">Session {{ next.number }} of {{ next.total }}</span>{% endif %}
+          {% if shown %}<span class="badge full">Session {{ shown.number }} of {{ shown.total }}</span>{% endif %}
         </header>
-        {% if next %}
-          {% set session_date = dates.get(next.key, on) %}
-          <h3 class="lesson-title">{{ next.title }}</h3>
-          <p class="muted session-schedule"><time datetime="{{ session_date.isoformat() }}">{{ session_date.strftime("%a, %d %b %Y") }}</time> · {{ duration(session_minutes) }}</p>
-          {{ study_with(skill_resources[next.skill_name], rows=true) }}
-          <div class="session-actions"><button hx-post="{{ base }}/lessons/{{ next.key }}/done">{{ icon("i-check") }}Mark as done</button><a class="ghost" href="#skill-gap">Explain this step</a></div>
+        {% if focus is not none %}<a class="ghost small" href="{{ base }}" hx-get="{{ base }}/plan" hx-target="#plan" hx-push-url="{{ base }}">Back to plan order</a>{% endif %}
+        {% if shown %}
+          {% set session_date = dates.get(shown.key) %}
+          <h3 class="lesson-title">{{ shown.title }}</h3>
+          <p class="muted session-schedule">{% if session_date %}<time datetime="{{ session_date.isoformat() }}">{{ session_date.strftime("%a, %d %b %Y") }}</time> · {% endif %}{{ duration(session_minutes) }}</p>
+          {{ study_with(skill_resources[shown.skill_name], rows=true) }}
+          <div class="session-actions">
+            <form method="post" action="{{ base }}/lessons/{{ shown.key }}/done{{ focus_query }}" hx-post="{{ base }}/lessons/{{ shown.key }}/done{{ focus_query }}" hx-target="#plan"><button type="submit">{{ icon("i-check") }}Mark as done</button></form>
+            <form method="post" action="{{ base }}/skills/{{ shown.skill_id }}/done{{ focus_query }}" hx-post="{{ base }}/skills/{{ shown.skill_id }}/done{{ focus_query }}" hx-target="#plan"><button type="submit" class="secondary">{{ icon("i-checks") }}Mark all topic done</button></form>
+            <a class="ghost" href="#gap-{{ shown.skill_id }}" hx-post="{{ base }}/tutor/notes/{{ shown.skill_id }}" hx-target="#note-session-{{ shown.skill_id }}" hx-disabled-elt="this" data-explain aria-controls="note-session-{{ shown.skill_id }}" aria-expanded="false">Explain this step{{ brain_loading() }}</a>
+          </div>
+          <div id="note-session-{{ shown.skill_id }}" aria-live="polite" hidden></div>
         {% else %}
           {% if plan.progress.total %}
           <div class="complete-ring">{{ icon("i-check") }}</div><h3>Look how far you’ve come.</h3>
@@ -140,6 +159,7 @@
         <ol class="timeline">
           {% for skill in path_stages %}
           <li class="path-item{{ ' next' if next and next.skill_id == skill.id }}">
+            {% if skill.remaining %}<a class="route-choice route-step" href="{{ base }}?focus={{ skill.id }}" hx-get="{{ base }}/plan?focus={{ skill.id }}" hx-target="#plan" hx-push-url="{{ base }}?focus={{ skill.id }}"{% if focus == skill.id %} aria-current="true"{% endif %}>{% else %}<div class="route-step">{% endif %}
             <div class="progress-ring" role="img" aria-label="{{ skill.name }}, {{ skill.completed }} of {{ skill.total }} sessions complete">
               <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18"/><circle class="arc" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="{{ skill.percent }} 100"/></svg>
               <span class="ring-text">{% if skill.completed == skill.total %}{{ icon("i-check") }}{% else %}{{ skill.completed }}/{{ skill.total }}{% endif %}</span>
@@ -149,6 +169,7 @@
               <p>{{ skill.completed }} / {{ skill.total }} sessions · {{ duration(skill.total * session_minutes) }}</p>
               {% if skill.saved_minutes %}<span class="badge short">{% if skill.source_name %}{{ skill.source_name }} → {{ skill.name }}{% else %}Refresh{% endif %} · {{ skill.saved_percent }}% saved</span>{% endif %}
             </div>
+            {% if skill.remaining %}</a>{% else %}</div>{% endif %}
           </li>
           {% else %}
           <li class="muted small-text">No sessions to schedule.</li>
@@ -165,7 +186,7 @@
   <p class="muted">Keep what matters. Add or remove skills any time.</p>
   <div class="gap-list">
     {% for item in plan.gap %}
-    <article class="gap-row gap-card">
+    <article class="gap-row gap-card" id="gap-{{ item.skill_id }}">
       <header class="gap-head">
         <span class="tile">{{ icon("i-transfer" if item.transfer == "short" else "i-check" if item.transfer == "skip" else "i-code") }}</span>
         <div class="gap-heading">
@@ -185,10 +206,10 @@
         </button>
         {% endif %}
         {% if item.skill_id in profile.added %}
-        <button class="secondary small" hx-post="{{ base }}/gap"
+        <button class="secondary small" hx-post="{{ base }}/gap{{ focus_query }}"
                 hx-vals='{{ {"skill": item.name, "action": "reset"} | tojson }}'>Undo add</button>
         {% else %}
-        <button class="secondary small" hx-post="{{ base }}/gap"
+        <button class="secondary small" hx-post="{{ base }}/gap{{ focus_query }}"
                 hx-vals='{{ {"skill": item.name, "action": "remove"} | tojson }}'>Remove</button>
         {% endif %}
       </div>
@@ -199,7 +220,7 @@
     {% endfor %}
   </div>
 
-  <form class="inline-form" hx-post="{{ base }}/gap">
+  <form class="inline-form" hx-post="{{ base }}/gap{{ focus_query }}">
     <input type="hidden" name="action" value="add">
     <label>Add a skill to the gap
       <input name="skill" list="skill-names" required placeholder="e.g. Docker">
@@ -213,7 +234,21 @@
 <dialog class="card tutor-dialog" id="tutor-chat" aria-labelledby="tutor-chat-title">
   <header class="row-between tutor-chat-header"><div class="flex"><span class="tile small-tile">{{ icon("i-brain") }}</span><h2 id="tutor-chat-title">Ask the tutor</h2></div><button type="button" class="ghost small" data-close-tutor aria-label="Close tutor">{{ icon("i-close") }}</button></header>
   <p class="helper">Suggestions never change your path automatically.</p>
-  <div class="tutor-thread" id="tutor-reply" role="log" aria-label="Tutor conversation" aria-live="polite"></div>
+  <div class="tutor-thread" id="tutor-reply" role="log" aria-label="Tutor conversation" aria-live="polite">
+    {% for message in tutor_history %}
+      {% if message.role == 'user' %}
+      <p class="chat-bubble user-bubble">{{ message.text }}</p>
+      {% elif loop.last and pending_reply %}
+        {% with reply = pending_reply %}{% include "_order_reply.html" %}{% endwith %}
+      {% else %}
+      <div class="tutor-answer chat-bubble tutor-bubble {{ 'fallback-answer' if message.source != 'model' }}">
+        {% with reply = message %}{% include "_source.html" %}{% endwith %}
+        <p class="tutor-text">{{ message.text }}</p>
+        {{ adjustments_group(message.adjustments, graph, profile.id, interactive=false, applied=applied_adjustment if loop.last else none) }}
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
   {% if profile.goal_kind == "project" %}
   <details class="tutor-project"><summary>Skills for your project</summary>
     <button class="secondary small" hx-post="{{ base }}/tutor/project" hx-target="#project-read" hx-disabled-elt="this">Find skills the project implies{{ brain_loading() }}</button>
@@ -232,12 +267,19 @@
 </dialog>
 
 <section class="card path-card" id="learning-path">
-  <h2>Learning path</h2>
+  <header class="learning-path-header">
+    <h2>Learning path</h2>
+    <div class="skill-view-switch" data-path-switch role="group" aria-label="Learning path view" hidden>
+      <button type="button" class="secondary small" data-path-view="list" aria-controls="path-list" aria-label="List view" title="List view" aria-pressed="true">{{ icon("i-list") }}List</button>
+      <button type="button" class="secondary small" data-path-view="calendar" aria-controls="path-calendar" aria-label="Calendar view" title="Calendar view" aria-pressed="false">{{ icon("i-calendar") }}Calendar</button>
+    </div>
+  </header>
   <details class="detail-disclosure" open><summary>Sessions &amp; date preview</summary>
   {% if profile.order %}
   <p class="muted">You chose this order.
-    <button class="secondary small" hx-post="{{ base }}/order">Back to the graph's order</button></p>
+    <button class="secondary small" hx-post="{{ base }}/order{{ focus_query }}">Back to the graph's order</button></p>
   {% endif %}
+  <div id="path-list">
   <ol class="sessions">
     {% for lesson in plan.lessons %}
     {% set is_done = lesson.key in plan.done %}
@@ -245,14 +287,17 @@
       {% set session_date = completion_dates[lesson.key] if is_done else dates[lesson.key] %}
       <div class="session-date{{ ' completed-date' if is_done }}"><time datetime="{{ session_date.isoformat() }}" aria-label="{{ 'Completed' if is_done else 'Scheduled' }} {{ session_date.strftime('%d %B %Y') }}">{{ session_date.strftime("%a") }}<strong>{{ session_date.strftime("%d") }}</strong>{{ session_date.strftime("%b") }}</time></div>
       <div class="session-copy"><h3>{{ lesson.title }}</h3><p>{{ lesson.skill_name }} · Session {{ lesson.number }} of {{ lesson.total }} · {{ session_minutes }} min</p>{{ study_with(skill_resources[lesson.skill_name]) }}</div>
-      {% if is_done %}<button class="secondary small" hx-post="{{ base }}/lessons/{{ lesson.key }}/undo">Undo</button>{% elif next and lesson.key == next.key %}<span class="badge skip">Up next</span>{% endif %}
+      {% if is_done %}<button class="secondary small" hx-post="{{ base }}/lessons/{{ lesson.key }}/undo{{ focus_query }}">Undo</button>{% elif next and lesson.key == next.key %}<span class="badge skip">Up next</span>{% endif %}
     </li>
     {% else %}
     <li>Nothing to learn: you already know everything this goal needs.</li>
     {% endfor %}
   </ol>
+  </div>
+  {% include "_calendar.html" %}
 
   <form class="inline-form" hx-get="{{ base }}/plan">
+    {% if focus is not none %}<input type="hidden" name="focus" value="{{ focus }}">{% endif %}
     <label>Preview the plan as of
       <input type="date" name="today" value="{{ on.isoformat() }}" required>
     </label>

@@ -1,16 +1,18 @@
 import json
 import re
 from datetime import date
-from html import escape
+from html import escape, unescape
 from unittest.mock import patch
 
 import httpx
 import pytest
 from sqlmodel import select
 
-from bridge.data import POPULAR_ROLES, load_roles
+from bridge import services
+from bridge.data import POPULAR_ROLES, load_graph, load_roles
 from bridge.main import app
-from bridge.models import Completion, Profile, ProfileSkill
+from bridge.models import ChatRole, Completion, Profile, ProfileSkill, TutorMessage
+from bridge.planner import move_first, order_problems, path_skills
 from bridge.tutor import Tutor, get_tutor
 
 FORM = {
@@ -27,6 +29,14 @@ def page_url(client) -> str:
     response = client.post("/profiles", data=FORM, follow_redirects=False)
     assert response.status_code == 303
     return response.headers["location"]
+
+
+@pytest.fixture
+def multi_skill_url(client, page_url) -> str:
+    assert (
+        client.post(f"{page_url}/gap", data={"skill": "Docker", "action": "add"}).status_code == 200
+    )
+    return page_url
 
 
 def test_home_shows_the_profile_form(client):
@@ -205,6 +215,11 @@ def test_delete_profile_removes_progress_and_returns_home(client, db, page_url, 
     assert client.post(f"{page_url}/lessons/{key}/done").status_code == 200
     assert db.exec(select(ProfileSkill)).all()
     assert db.exec(select(Completion)).all()
+    assert (
+        client.post(f"{page_url}/tutor/argue", data={"message": "Why this order?"}).status_code
+        == 200
+    )
+    assert db.exec(select(TutorMessage)).all()
 
     response = client.post(
         f"{page_url}/delete", headers={"HX-Request": "true"} if htmx else {}, follow_redirects=False
@@ -224,6 +239,7 @@ def test_delete_profile_removes_progress_and_returns_home(client, db, page_url, 
     assert db.get(Profile, profile_id) is None
     assert not db.exec(select(ProfileSkill)).all()
     assert not db.exec(select(Completion)).all()
+    assert not db.exec(select(TutorMessage)).all()
     assert client.get(page_url).status_code == 404
     assert client.post(f"{page_url}/delete").status_code == 404
 
@@ -469,7 +485,198 @@ def test_session_and_route_share_a_card_and_keep_accessible_anchors(client, page
     assert 'class="path-item next"' in html
     assert 'class="next-session-support"' not in html
     assert 'class="skill-progress"' not in html
-    assert 'href="#skill-gap">Explain this step</a>' in html
+    skill_id = load_graph().find("React.js").id
+    assert f'href="#gap-{skill_id}" hx-post="{page_url}/tutor/notes/{skill_id}"' in html
+
+
+@pytest.mark.parametrize("suffix", ["", "/plan"])
+def test_focus_switches_shown_session_without_reordering(client, db, multi_skill_url, suffix):
+    url = multi_skill_url
+    before = client.get(url).context["plan"]
+    docker = load_graph().find("Docker").id
+    shown = next(lesson for lesson in before.lessons if lesson.skill_id == docker)
+    response = client.get(f"{url}{suffix}", params={"focus": docker, "today": "2027-01-15"})
+    assert response.status_code == 200
+    assert response.context["focus"] == docker
+    assert response.context["shown_lesson"] == shown
+    assert response.context["plan"].lessons == before.lessons
+    assert response.context["plan"].progress.next == before.progress.next
+    assert db.get(Profile, int(url.rsplit("/", 1)[1])).order == []
+    panel = response.text.split('class="today next-session"', 1)[1].split('id="route"', 1)[0]
+    assert "Next in Docker" in panel
+    assert shown.title in panel
+    assert "Session 1 of 6" in panel
+    day = response.context["dates"][shown.key]
+    assert f'<time datetime="{day.isoformat()}"' in panel
+    assert 'href="https://docs.docker.com/learn/"' in panel
+    assert f'action="{url}/lessons/{shown.key}/done?focus={docker}"' in panel
+    assert f'hx-post="{url}/lessons/{shown.key}/done?focus={docker}"' in panel
+    assert f'hx-post="{url}/tutor/notes/{docker}"' in panel
+    assert f'hx-target="#note-session-{docker}"' in panel
+    assert f'href="#gap-{docker}"' in panel
+    assert f'id="gap-{docker}"' in response.text
+    assert (
+        f'href="{url}" hx-get="{url}/plan" hx-target="#plan" hx-push-url="{url}">Back to plan order'
+        in panel
+    )
+    route = response.text.split('id="route"', 1)[1].split("</section>", 1)[0]
+    assert (
+        f'href="{url}?focus={docker}" hx-get="{url}/plan?focus={docker}" '
+        f'hx-target="#plan" hx-push-url="{url}?focus={docker}" aria-current="true"' in route
+    )
+    rows = re.findall(r'<li class="path-item.*?</li>', route, re.S)
+    assert len(rows) == 2
+    assert "React.js" in rows[0] and "Up next" in rows[0]
+    assert "Docker" in rows[1] and "Up next" not in rows[1]
+    # The regular session list still marks the real next lesson.
+    sessions = response.text.split('<ol class="sessions">', 1)[1].split("</ol>", 1)[0]
+    up_next = re.search(r'<li class="session-row next">.*?</li>', sessions, re.S)[0]
+    assert before.progress.next.title in up_next
+    assert "React.js" in up_next and "Up next" in up_next
+    cleared = client.get(url)
+    assert cleared.context["shown_lesson"] == before.progress.next
+    assert cleared.context["focus"] is None
+
+
+@pytest.mark.parametrize("htmx", [False, True])
+def test_done_keeps_focus_on_next_unfinished_lesson(client, db, multi_skill_url, htmx):
+    url = multi_skill_url
+    docker = load_graph().find("Docker").id
+    focused_url = f"{url}?focus={docker}"
+    first = client.get(focused_url).context["shown_lesson"]
+    headers = {"HX-Request": "true"} if htmx else {}
+    response = client.post(f"{url}/lessons/{first.key}/done?focus={docker}", headers=headers)
+    assert response.status_code == 200
+    assert ("<!DOCTYPE html>" in response.text) is not htmx
+    assert response.context["completed"] == first
+    assert response.context["focus"] == docker
+    shown = response.context["shown_lesson"]
+    assert shown.skill_id == docker and shown.number == 2
+    assert response.context["plan"].progress.next.skill_name == "React.js"
+    assert {c.lesson_key for c in db.exec(select(Completion)).all()} == {first.key}
+    assert f'hx-post="{url}/lessons/{shown.key}/done?focus={docker}"' in response.text
+    assert f'hx-post="{url}/lessons/{first.key}/undo?focus={docker}"' in response.text
+    # Reloading the canonical URL keeps the same skill and next lesson.
+    assert client.get(focused_url).context["shown_lesson"] == shown
+    # Other whole-plan swaps retain the selection too.
+    added = client.post(f"{url}/gap?focus={docker}", data={"skill": "SQL", "action": "add"})
+    assert added.context["shown_lesson"] == shown
+    assert added.context["focus"] == docker
+
+
+@pytest.mark.parametrize("htmx", [False, True])
+@pytest.mark.parametrize("focused", [False, True])
+def test_complete_topic_and_undo_restore_exact_progress(client, db, multi_skill_url, htmx, focused):
+    url = multi_skill_url
+    docker = load_graph().find("Docker").id
+    query = f"?focus={docker}" if focused else ""
+    initial = client.get(f"{url}{query}")
+    skill_id = initial.context["shown_lesson"].skill_id
+    topic = [lesson for lesson in initial.context["plan"].lessons if lesson.skill_id == skill_id]
+    profile = db.get(Profile, int(url.rsplit("/", 1)[1]))
+    services.complete_lesson(db, profile, topic[0].key, date.today())
+    before = client.get(f"{url}{query}")
+    panel = before.text.split('class="today next-session"', 1)[1].split('id="route"', 1)[0]
+    assert f'action="{url}/skills/{skill_id}/done{query}"' in panel
+    assert f'hx-post="{url}/skills/{skill_id}/done{query}" hx-target="#plan"' in panel
+    assert '<use href="#i-checks"/></svg>Mark all topic done' in panel
+
+    headers = {"HX-Request": "true"} if htmx else {}
+    response = client.post(f"{url}/skills/{skill_id}/done{query}", headers=headers)
+    assert response.status_code == 200
+    assert ("<!DOCTYPE html>" in response.text) is not htmx
+    assert response.context["focus"] is None
+    assert response.context["shown_lesson"] == response.context["plan"].progress.next
+    assert response.context["shown_lesson"].skill_id != skill_id
+    assert response.context["plan"].progress.done == len(topic)
+    stage = next(s for s in response.context["path_stages"] if s.id == skill_id)
+    assert stage.completed == stage.total and stage.earned_level == 5
+    notice = response.text.split('<div class="plan-notices">', 1)[1].split("<header ", 1)[0]
+    count = len(topic) - 1
+    assert (
+        f"{topic[0].skill_name} complete · {count} session{'s' if count != 1 else ''} marked done"
+        in notice
+    )
+    undo_url = f"{url}/skills/{skill_id}/undo"
+    assert f'hx-post="{undo_url}"' in notice
+    keys = json.loads(unescape(re.search(r"hx-vals='([^']+)'", notice)[1]))
+    assert keys == {"keys": [lesson.key for lesson in topic[1:]]}
+    assert client.post(f"{url}/skills/{skill_id}/done{query}").status_code == 422
+    assert client.post(f"{url}/skills/-1/done").status_code == 422
+
+    undone = client.post(undo_url, data=keys, headers={"HX-Request": "true"})
+    assert undone.status_code == 200
+    assert undone.context["plan"] == before.context["plan"]
+    assert undone.context["path_stages"] == before.context["path_stages"]
+    assert 'class="plan-notices"' not in undone.text
+    assert {c.lesson_key for c in db.exec(select(Completion)).all()} == {topic[0].key}
+    assert client.post(undo_url, data={"keys": ["no-such-lesson"]}).status_code == 422
+
+
+def test_saved_time_explanation_is_described_for_keyboard_and_screen_readers(client, page_url):
+    html = client.get(page_url).text
+    assert 'aria-label="About saved study time" aria-describedby="saved-time-help"' in html
+    assert '<span role="tooltip" id="saved-time-help">' in html
+    assert (
+        "Study time you skip because you already know a related skill (transfer) "
+        "or part of this one (refresh): full courses minus the sessions assigned to you."
+    ) in html
+
+
+def test_complete_topic_finishes_the_whole_path_and_undo_reopens_it(client, page_url):
+    before = client.get(page_url)
+    skill_id = before.context["shown_lesson"].skill_id
+    done = client.post(f"{page_url}/skills/{skill_id}/done", headers={"HX-Request": "true"})
+    assert done.status_code == 200
+    assert done.context["shown_lesson"] is None
+    assert done.context["plan"].progress.percent == 100
+    assert "Every session complete." in done.text
+    assert "React.js complete · 2 sessions marked done" in done.text
+    assert "Mark all topic done" not in done.text
+    assert 'data-session-cards="0"' in done.text
+    keys = [lesson.key for lesson in done.context["completed_skill"]]
+    undone = client.post(f"{page_url}/skills/{skill_id}/undo", data={"keys": keys})
+    assert undone.context["plan"] == before.context["plan"]
+
+
+@pytest.mark.parametrize("suffix", ["", "/plan"])
+@pytest.mark.parametrize("focus", ["999999", "Python", "JavaScript", "not-an-id", ""])
+def test_invalid_or_unavailable_focus_falls_back(client, multi_skill_url, suffix, focus):
+    skill = load_graph().find(focus)
+    response = client.get(
+        f"{multi_skill_url}{suffix}", params={"focus": skill.id if skill else focus}
+    )
+    assert response.status_code == 200
+    assert response.context["focus"] is None
+    assert response.context["shown_lesson"] == response.context["plan"].progress.next
+    route = response.text.split('id="route"', 1)[1].split("</section>", 1)[0]
+    assert 'aria-current="true"' not in route
+    assert "Next in " not in response.text
+    assert "Back to plan order" not in response.text
+
+
+def test_finished_focus_falls_back_and_is_no_longer_clickable(client, multi_skill_url):
+    url = multi_skill_url
+    docker = load_graph().find("Docker").id
+    lessons = client.get(url).context["plan"].lessons
+    for lesson in (lesson for lesson in lessons if lesson.skill_id == docker):
+        response = client.post(
+            f"{url}/lessons/{lesson.key}/done?focus={docker}", headers={"HX-Request": "true"}
+        )
+    responses = (
+        response,
+        client.get(f"{url}?focus={docker}"),
+        client.get(f"{url}/plan?focus={docker}"),
+    )
+    for response in responses:
+        assert response.context["focus"] is None
+        assert response.context["shown_lesson"] == response.context["plan"].progress.next
+        assert response.context["shown_lesson"].skill_name == "React.js"
+        route = response.text.split('id="route"', 1)[1].split("</section>", 1)[0]
+        assert f'href="{url}?focus={docker}"' not in route
+        assert ">Done</span>" in route
+        assert 'aria-current="true"' not in route
+        assert "Back to plan order" not in response.text
 
 
 @pytest.mark.parametrize(
@@ -535,7 +742,7 @@ def test_removed_goal_skill_can_be_added_back_to_the_gap(client, page_url):
 def test_done_gap_and_edit_swap_the_plan_region(client, page_url):
     key = re.search(r'/lessons/([^/"]+)/done', client.get(page_url).text)[1]
 
-    done = client.post(f"{page_url}/lessons/{key}/done").text
+    done = client.post(f"{page_url}/lessons/{key}/done", headers={"HX-Request": "true"}).text
     assert "React.js · Session 1 of 2" in done
     assert "<html" not in done  # a fragment, not a page
 
@@ -652,6 +859,203 @@ def test_argue_offline_then_apply_and_reset_the_order(client, page_url):
         assert f'role="{role}"' in notices
 
 
+@pytest.mark.parametrize(
+    ("message", "label", "added", "removed"),
+    [
+        ("Add Docker", "Add Docker", ["Docker"], []),
+        ("Skip React.js", "Remove React.js", [], ["React.js"]),
+        ("Replace React.js with Docker", "Replace React.js with Docker", ["Docker"], ["React.js"]),
+    ],
+)
+def test_tutor_adjustment_buttons_update_plan_and_diff(
+    client, page_url, message, label, added, removed
+):
+    reply = client.post(f"{page_url}/tutor/argue", data={"message": message})
+    assert reply.status_code == 200
+    assert 'role="group" aria-label="Adjust the path"' in reply.text
+    button = re.search(
+        rf'<button[^>]*aria-label="{re.escape(label)}".*?</button>', reply.text, re.S
+    )[0]
+    assert f'hx-post="{page_url}/gap" hx-target="#plan"' in button
+    assert '<svg class="icon" aria-hidden="true">' in button
+    data = json.loads(unescape(re.search(r"hx-vals='([^']+)'", button)[1]))
+    assert "replacement" in data if data["action"] == "replace" else "replacement" not in data
+    applied = client.post(f"{page_url}/gap", data=data)
+    assert applied.status_code == 200
+    assert applied.template.name == "_plan.html"
+    assert "Your path changed" in applied.text
+    assert list(applied.context["diff"].added) == added
+    assert list(applied.context["diff"].removed) == removed
+    assert f'disabled aria-label="Applied: {label}"' in applied.text
+    path = {item.name for item in applied.context["plan"].gap if item.sessions}
+    assert set(added) <= path and not set(removed) & path
+    assert "data-path-adjustment" not in applied.text
+    assert "data-path-adjustment" not in client.get(page_url).text
+
+
+@pytest.mark.parametrize("replacement", ["COBOL", "Vue.js", "React.js", None])
+def test_invalid_tutor_replace_leaves_original_path_and_edits_unchanged(
+    client, page_url, replacement
+):
+    before = client.get(page_url).context["plan"]
+    data = {"skill": "React.js", "action": "replace"}
+    if replacement is not None:
+        data["replacement"] = replacement
+    result = client.post(f"{page_url}/gap", data=data)
+    assert result.status_code == 422
+    after = client.get(page_url).context["plan"]
+    assert after.lessons == before.lessons
+    assert after.done == before.done
+    profile = client.get(f"/api{page_url}").json()
+    assert profile["added"] == profile["removed"] == []
+
+
+def test_tutor_adjustments_persist_and_old_replies_are_text_only(client, page_url):
+    client.post(f"{page_url}/tutor/argue", data={"message": "Add Docker and SQL"})
+    page = client.get(page_url)
+    assert page.text.count("data-path-adjustment") == 2
+    client.post(f"{page_url}/gap", data={"skill": "Docker", "action": "add"})
+    page = client.get(page_url)
+    assert page.text.count("data-path-adjustment") == 1
+    assert 'aria-label="Add SQL"' in page.text
+    assert 'aria-label="Add Docker"' not in page.text
+    client.post(f"{page_url}/tutor/argue", data={"message": "Why this order?"})
+    page = client.get(page_url)
+    assert "data-path-adjustment" not in page.text
+    assert '<span class="path-adjustment-label">Add Docker</span>' in page.text
+    assert '<span class="path-adjustment-label">Add SQL</span>' in page.text
+    assert len(page.context["tutor_history"]) == 4
+
+
+@pytest.mark.parametrize("online", [False, True])
+@pytest.mark.parametrize("completed", [1, 6])
+def test_devops_reorder_keeps_linux_progress_at_the_front(client, online, completed):
+    url = client.post(
+        "/profiles",
+        data={
+            "name": "DevOps learner",
+            "goal_kind": "role",
+            "goal_value": "DevOps engineer",
+            "skill": "Python",
+            "level": "3",
+        },
+        follow_redirects=False,
+    ).headers["location"]
+    plan = client.get(url).context["plan"]
+    linux = plan.lessons[0].skill_id
+    assert plan.lessons[0].skill_name == "Linux"
+    for lesson in plan.lessons[:completed]:
+        assert client.post(f"{url}/lessons/{lesson.key}/done").status_code == 200
+    next_lesson = client.get(url).context["plan"].progress.next
+    graph = load_graph()
+    path = path_skills(plan.gap)
+    unpinned = move_first(graph, path, [graph.find("Kubernetes").id])
+    assert unpinned[0] != linux
+    if online:
+        answer = {
+            "reply": "Kubernetes can move earlier.",
+            "order": [graph[s].name for s in unpinned],
+        }
+        app.dependency_overrides[get_tutor] = lambda: Tutor(
+            httpx.Client(
+                base_url="http://model.test",
+                transport=httpx.MockTransport(
+                    lambda request: httpx.Response(
+                        200, json={"message": {"content": json.dumps(answer)}}
+                    )
+                ),
+            )
+        )
+    reply = client.post(f"{url}/tutor/argue", data={"message": "Move Kubernetes earlier"})
+    assert reply.status_code == 200
+    assert "Linux stays first because you already started it." in reply.text
+    proposal = [int(s) for s in re.findall(r'name="order" value="(\d+)"', reply.text)]
+    assert proposal[0] == linux
+    assert not order_problems(graph, path, proposal)
+    applied = client.post(f"{url}/order", data={"order": proposal})
+    assert applied.status_code == 200
+    after = applied.context["plan"]
+    assert path_skills(after.gap) == proposal
+    assert after.progress.next == next_lesson
+    if completed == 1:
+        assert after.progress.next.skill_id == linux
+        assert after.progress.next.number == 2
+    # An old or handmade proposal must obey the same rule at the write boundary.
+    applied = client.post(f"{url}/order", data={"order": unpinned})
+    assert path_skills(applied.context["plan"].gap)[0] == linux
+    assert applied.context["plan"].progress.next == next_lesson
+    bad = client.post(f"{url}/order", data={"order": [*proposal, linux]})
+    assert bad.status_code == 422
+    if completed == 6 and not online:
+        client.post(f"{url}/tutor/argue", data={"message": "Move AWS earlier"})
+        assert "Apply this order" in client.get(url).text
+        client.post(f"{url}/gap", data={"skill": "Linux", "action": "remove"})
+        # Even removing a finished skill changes the path snapshot.
+        assert "Apply this order" not in client.get(url).text
+
+
+def test_conversation_survives_reload_and_is_per_profile(client, page_url):
+    other = client.post("/profiles", data=FORM, follow_redirects=False).headers["location"]
+    client.post(f"{page_url}/gap", data={"skill": "Docker", "action": "add"})
+    messages = ["Docker first please", "Move Docker earlier <again>"]
+    replies = [
+        client.post(f"{page_url}/tutor/argue", data={"message": message}).context["reply"].reply
+        for message in messages
+    ]
+    page = client.get(page_url)
+    history = page.context["tutor_history"]
+    assert [m.role for m in history] == [ChatRole.USER, ChatRole.TUTOR] * 2
+    assert [m.text for m in history] == [messages[0], replies[0], messages[1], replies[1]]
+    assert all(m.created_at for m in history)
+    dialog = page.text.split('id="tutor-reply"', 1)[1].split("</dialog>", 1)[0]
+    assert dialog.count('class="chat-bubble user-bubble"') == 2
+    assert dialog.count("Tutor offline") == 2
+    assert "&lt;again&gt;" in dialog and "<again>" not in dialog
+    assert dialog.count("Apply this order") == 1
+    assert dialog.count("Keep current order") == 1
+    assert page.context["pending_reply"].reply == replies[-1]
+    assert client.get(other).context["tutor_history"] == []
+
+
+@pytest.mark.parametrize("change", ["apply", "gap", "progress"])
+def test_old_tutor_proposals_have_no_controls_after_path_changes(client, page_url, change):
+    client.post(f"{page_url}/gap", data={"skill": "Docker", "action": "add"})
+    reply = client.post(f"{page_url}/tutor/argue", data={"message": "Docker first"})
+    assert "Apply this order" in client.get(page_url).text
+    if change == "apply":
+        client.post(f"{page_url}/order", data={"order": list(reply.context["reply"].proposal)})
+    elif change == "gap":
+        client.post(f"{page_url}/gap", data={"skill": "Bash", "action": "add"})
+    else:
+        key = client.get(page_url).context["plan"].progress.next.key
+        client.post(f"{page_url}/lessons/{key}/done")
+    page = client.get(page_url)
+    assert len(page.context["tutor_history"]) == 2
+    assert "Docker first" in page.text
+    assert "Tutor offline" in page.text
+    assert "Apply this order" not in page.text
+    assert "Keep current order" not in page.text
+
+
+def test_conversation_shows_only_the_latest_fifty_messages(client, db, page_url):
+    profile_id = int(page_url.rsplit("/", 1)[1])
+    db.add_all(
+        TutorMessage(
+            profile_id=profile_id,
+            role=ChatRole.USER if i % 2 == 0 else ChatRole.TUTOR,
+            text=f"Conversation message {i:02d}",
+        )
+        for i in range(54)
+    )
+    db.commit()
+    page = client.get(page_url)
+    assert len(page.context["tutor_history"]) == 50
+    assert page.context["tutor_history"][0].text == "Conversation message 04"
+    assert page.context["tutor_history"][-1].text == "Conversation message 53"
+    assert "Conversation message 00" not in page.text
+    assert "Conversation message 53" in page.text
+
+
 def test_model_text_is_escaped_in_the_tutor_fragments(client, page_url):
     script = "<script>alert(1)</script>"
     content = {"note": script, "task": script, "reply": script, "order": [script]}
@@ -672,6 +1076,11 @@ def test_model_text_is_escaped_in_the_tutor_fragments(client, page_url):
     for html in (note_html, reply_html):
         assert script not in html
         assert "&lt;script&gt;" in html
+    page = client.get(page_url)
+    assert page.context["tutor_history"][-1].text == script
+    assert script not in page.text
+    assert "&lt;script&gt;" in page.text
+    assert "Tutor offline" not in page.text
 
 
 def test_project_goal_offers_implied_skills_to_add(client):
@@ -789,10 +1198,15 @@ def test_header_shows_plan_metrics_without_now_studying(client, page_url, comple
         client.post(f"{page_url}/lessons/{key}/done")
     html = client.get(page_url).text
     header = html.split('id="profile-header"', 1)[1].split("</header>", 1)[0]
-    assert re.findall(r'<div class="kpi"><strong>(.*?)</strong><small>(.*?)</small>', header) == [
+    assert [
+        (value, label.strip())
+        for value, label in re.findall(
+            r'<div class="kpi"><strong>(.*?)</strong><small>([^<]+)', header
+        )
+    ] == [
         ("0.4 wk", "Total plan length"),
         ("1", "Skills to learn"),
-        ("1 h 20 min", "Saved by transfer / refresh"),
+        ("1 h 20 min", "Saved by what you already know"),
     ]
     assert "2 \u00d7 20-minute sessions · 5 weekdays / week" not in header
     assert "now-studying" not in html
@@ -862,6 +1276,90 @@ def test_completed_session_uses_recorded_date_during_future_preview_and_undo(cli
     assert "completed-date" not in response.text
 
 
+@pytest.mark.parametrize("suffix", ["", "/plan"])
+def test_learning_path_renders_both_views_with_focus_links_and_month_bounds(
+    client, page_url, suffix
+):
+    response = client.get(f"{page_url}{suffix}?today=2027-01-29")
+    path = response.text.split('id="learning-path"', 1)[1]
+    assert 'data-path-switch role="group" aria-label="Learning path view" hidden' in path
+    assert 'aria-label="List view" title="List view" aria-pressed="true"' in path
+    assert 'aria-label="Calendar view" title="Calendar view" aria-pressed="false"' in path
+    assert 'href="#i-list"' in path and 'href="#i-calendar"' in path
+    assert '<div id="path-list">' in path and '<ol class="sessions">' in path
+    assert '<div id="path-calendar" data-start-month="0" hidden>' in path
+    assert 'aria-label="January 2027"' in path and 'aria-label="February 2027"' in path
+    assert 'aria-label="Previous month" title="Previous month" disabled' in path
+    assert 'aria-label="Next month" title="Next month" disabled' in path
+    assert 'datetime="2027-01-29" aria-label="Friday, 29 January 2027" aria-current="date"' in path
+    lesson = response.context["shown_lesson"]
+    calendar = path.split('id="path-calendar"', 1)[1]
+    assert escape(lesson.title, quote=True) in calendar
+    assert f"Session {lesson.number}" in calendar and lesson.skill_name in calendar
+    assert (
+        f'href="{page_url}?focus={lesson.skill_id}" '
+        f'hx-get="{page_url}/plan?focus={lesson.skill_id}" hx-target="#plan" '
+        f'hx-push-url="{page_url}?focus={lesson.skill_id}"' in calendar
+    )
+    assert [month.date for month in response.context["calendar_months"]] == [
+        date(2027, 1, 1),
+        date(2027, 2, 1),
+    ]
+
+
+def test_calendar_completed_chips_and_initial_month_follow_completion_and_next_session(
+    client, page_url
+):
+    first = client.get(page_url).context["plan"].progress.next
+    with patch("bridge.web.date") as clock:
+        clock.today.return_value = date(2026, 12, 5)
+        client.post(f"{page_url}/lessons/{first.key}/done")
+    response = client.get(f"{page_url}/plan?today=2027-01-15")
+    assert response.context["calendar_start"] == 1
+    calendar = response.text.split('id="path-calendar"', 1)[1]
+    assert (
+        'class="calendar-month" data-calendar-month hidden aria-label="December 2026"' in calendar
+    )
+    assert 'class="calendar-month" data-calendar-month aria-label="January 2027"' in calendar
+    assert 'class="badge skip calendar-session completed"' in calendar
+    assert 'aria-label="Completed: ' in calendar and 'href="#i-check"' in calendar
+    first_day = next(
+        day for week in response.context["calendar_months"][0].weeks for day in week if day.sessions
+    )
+    assert first_day.date == date(2026, 12, 5)
+    assert first_day.sessions == (first,)
+    last = response.context["shown_lesson"]
+    client.post(f"{page_url}/lessons/{last.key}/done")
+    finished = client.get(f"{page_url}/plan?today=2027-01-15")
+    assert finished.context["calendar_start"] == len(finished.context["calendar_months"]) - 1
+
+
+@pytest.mark.parametrize("completed_count", [3, 4, 6])
+def test_calendar_collapses_only_sessions_after_the_first_three(
+    client, db, multi_skill_url, completed_count
+):
+    docker = load_graph().find("Docker").id
+    response = client.get(f"{multi_skill_url}?focus={docker}")
+    topic = [lesson for lesson in response.context["plan"].lessons if lesson.skill_id == docker]
+    profile = response.context["profile"]
+    for lesson in topic[:completed_count]:
+        services.complete_lesson(db, profile, lesson.key, date(2026, 12, 5))
+    response = client.get(f"{multi_skill_url}/plan?today=2026-12-07")
+    calendar = response.text.split('id="path-calendar"', 1)[1]
+    day = calendar.split('datetime="2026-12-05"', 1)[1].split("</div>", 1)[0]
+    assert day.count('class="badge skip calendar-session completed"') == completed_count
+    assert day.count("data-calendar-extra hidden") == completed_count - 3
+    for lesson in topic[:completed_count]:
+        assert escape(f"Docker · Session {lesson.number}: {lesson.title}", quote=True) in day
+    if completed_count > 3:
+        assert (
+            f'data-calendar-more="{completed_count - 3}" aria-expanded="false">'
+            f"+{completed_count - 3} more</button>" in day
+        )
+    else:
+        assert "data-calendar-more" not in day
+
+
 def test_profile_cards_and_chat_keep_existing_actions(client, page_url):
     html = client.get(page_url).text
     header = html.split('id="profile-header"', 1)[1].split("</header>", 1)[0]
@@ -872,7 +1370,7 @@ def test_profile_cards_and_chat_keep_existing_actions(client, page_url):
     assert metrics.count('class="kpi"') == 3
     assert "<strong>0.4 wk</strong><small>Total plan length</small>" in metrics
     assert "<strong>1</strong><small>Skills to learn</small>" in metrics
-    assert "Saved by transfer / refresh" in metrics
+    assert "Saved by what you already know" in metrics
     assert "2 \u00d7 20-minute sessions · 5 weekdays / week" not in metrics
     assert header.count("Total plan length") == 1
     route = html.split('id="route"', 1)[1].split("</section>", 1)[0]

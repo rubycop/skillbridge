@@ -278,3 +278,78 @@ def test_project_read_offline_uses_only_named_skills(graph, tutor):
     assert read.source is Source.OFFLINE
     assert read.names == ("Django",)
     assert "offline" in read.reply
+
+
+def test_argue_schema_and_prompt_include_optional_path_adjustments(graph, gap):
+    from bridge.tutor import OrderAnswer
+
+    schema = OrderAnswer.model_json_schema()
+    assert set(schema["required"]) == {"reply", "order"}
+    assert {"add", "remove", "replace"} <= schema["properties"].keys()
+    seen = []
+
+    def model(request):
+        seen.append(json.loads(request.content)["messages"][-1]["content"])
+        return chat(
+            json.dumps(
+                {
+                    "reply": "Try these edits.",
+                    "order": [item.name for item in gap],
+                    "add": ["Flask", "flask", "COBOL", "Docker", "Vue.js"],
+                    "remove": ["Next.js", "Next.js", "Flask", "COBOL"],
+                    "replace": [
+                        {"from": "Docker", "to": "SQL"},
+                        {"from": "Docker", "to": "Python"},
+                        {"from": "Node.js", "to": "Vue.js"},
+                        {"from": "COBOL", "to": "Rust"},
+                    ],
+                }
+            )
+        )
+
+    tutor = Tutor(httpx.Client(base_url="http://model.test", transport=httpx.MockTransport(model)))
+    reply = tutor.argue(graph, gap, "adjust my path", {sid(graph, "Vue.js"): 3})
+    assert reply.source is Source.MODEL
+    assert reply.adjustments.add == (sid(graph, "Flask"),)
+    assert reply.adjustments.remove == (sid(graph, "Next.js"),)
+    assert reply.adjustments.replace == ((sid(graph, "Docker"), sid(graph, "SQL")),)
+    assert "Graph skills (use only these names)" in seen[0]
+    assert "Already known: Vue.js" in seen[0]
+    assert all(item.name in seen[0] for item in gap)
+
+
+@pytest.mark.parametrize(
+    ("message", "add", "remove", "swaps"),
+    [
+        ("I need Flask", ["Flask"], [], []),
+        ("Remove Docker", [], ["Docker"], []),
+        ("skip Docker", [], ["Docker"], []),
+        ("drop Docker", [], ["Docker"], []),
+        ("I don't need Docker", [], ["Docker"], []),
+        ("a path without Docker", [], ["Docker"], []),
+        ("replace Docker with Flask", [], [], [("Docker", "Flask")]),
+        ("swap Docker with Flask", [], [], [("Docker", "Flask")]),
+        ("Flask instead of Docker", [], [], [("Docker", "Flask")]),
+        ("instead of Docker use Flask", [], [], [("Docker", "Flask")]),
+        ("Why this order?", [], [], []),
+        ("Docker first", [], [], []),
+        ("Add Vue.js", [], [], []),
+        ("replace Docker with Vue.js", [], [], []),
+    ],
+)
+def test_offline_path_adjustments(graph, gap, message, add, remove, swaps):
+    reply = tutor_failing(httpx.ConnectError).argue(graph, gap, message, {sid(graph, "Vue.js"): 4})
+    assert reply.source is Source.OFFLINE
+    assert reply.adjustments.add == tuple(sid(graph, name) for name in add)
+    assert reply.adjustments.remove == tuple(sid(graph, name) for name in remove)
+    assert reply.adjustments.replace == tuple((sid(graph, a), sid(graph, b)) for a, b in swaps)
+
+
+@pytest.mark.parametrize(
+    "field", [{"add": 1}, {"remove": [None]}, {"replace": [{"from": "Docker"}]}]
+)
+def test_bad_adjustment_schema_uses_deterministic_fallback(graph, gap, field):
+    answer = {"reply": "Try it", "order": [item.name for item in gap], **field}
+    reply = tutor_answering(json.dumps(answer)).argue(graph, gap, "replace Docker with Flask")
+    assert reply.source is Source.OFFLINE
+    assert reply.adjustments.replace == ((sid(graph, "Docker"), sid(graph, "Flask")),)

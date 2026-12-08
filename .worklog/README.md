@@ -1,7 +1,6 @@
 # Work log
 
-Decisions that shaped the build, and why. Each `Dn` is tagged in the commits that carry it out
-(`git log --grep="Decision: Dn" --oneline`).
+Decisions that shaped the build, tagged in commits with `Decision: Dn`.
 
 ## About your build
 
@@ -22,8 +21,7 @@ Decisions that shaped the build, and why. Each `Dn` is tagged in the commits tha
 - **Options considered:** JSON API with Swagger only; CLI with Typer + Rich; FastAPI + Jinja2 + HTMX.
 - **Choice:** FastAPI serving a JSON API and Jinja2 pages with HTMX partials.
 - **Why:** a UI shows the flow far better on video, and HTMX needs no JS build, so the logic stays in Python, which is what is judged. Trade-off: two response types per route group.
-- **Agent's role:** proposed three interfaces; I picked this one. It scaffolded the uv project.
-- **Commits:** `f7381c6`
+- **Agent's role:** proposed three interfaces; I picked this one. It scaffolded the uv project. - **Commits:** `f7381c6`
 
 ### D2. SQLite through SQLModel
 
@@ -52,8 +50,7 @@ Decisions that shaped the build, and why. Each `Dn` is tagged in the commits tha
 - **Options considered:** ask the LLM per skill; a hand-written similarity table; derive it from `parent_id`.
 - **Choice:** a goal pulls in its ancestors; level >= 3 is skipped, 1-2 is short; a solid sibling or descendant makes a new skill short. The LLM explains transfer but never decides it.
 - **Why:** deterministic, testable, offline. Trade-off: the graph is coarse, so some credits are rough.
-- **Agent's role:** wrote the rules and tests; I chose graph-only over an LLM decision.
-- **Commits:** `3910ec5`
+- **Agent's role:** wrote the rules and tests; I chose graph-only over an LLM decision. - **Commits:** `3910ec5`
 - **Looking back:** the sibling half was wrong and was replaced a day later by D5.
 
 ### D5. Lateral transfer comes from small curated families, not graph siblings
@@ -71,7 +68,7 @@ Decisions that shaped the build, and why. Each `Dn` is tagged in the commits tha
 - **When / Area:** day 2 · architecture
 - **Context:** the path must fit 20 minutes a day and survive a missed day.
 - **Options considered:** fixed dates per lesson with overdue state; recompute from today.
-- **Choice:** only completions store dates; remaining lessons are laid over weekdays from today, and `?today=` on reads lets the demo jump ahead.
+- **Choice:** only completions store dates; remaining lessons are laid over weekdays from today, and `?today=` on reads lets the demo jump ahead. A pure calendar projection groups those dates into Monday-first months; the Learning path List/Calendar switch persists locally after plan swaps, with a week agenda on phones and completed sessions on their recorded dates. Both layouts show three chips per day, with an accessible +N more / Show fewer toggle preserving every chip.
 - **Why:** nothing to keep in sync after goal or gap changes. Trade-off: no deadline view.
 - **Agent's role:** proposed both; I chose recompute.
 - **Commits:** `0cbeb1a`
@@ -81,7 +78,7 @@ Decisions that shaped the build, and why. Each `Dn` is tagged in the commits tha
 - **When / Area:** day 2 · data, security
 - **Context:** the `python-idiom-reviewer` subagent found keys that survived a change of lesson content, silently ticking lessons never done, and `?today=` on writes letting clients forge completion dates.
 - **Options considered:** migrate progress on change; content-bearing keys; trust client dates on writes.
-- **Choice:** keys like `skill:transfer:bridge:n` (changed lessons count as `lost_done`), dates only on reads.
+- **Choice:** keys like `skill:transfer:bridge:n` (changed lessons count as `lost_done`), dates only on reads; topic completion writes only remaining lessons in one transaction and returns their exact keys for same-day Undo, preserving earlier completions.
 - **Why:** no migration code, and the path diff reports reshaped skills honestly.
 - **Agent's role:** the subagent reported 8 findings; the main agent fixed all 8 with tests.
 - **Commits:** `0cbeb1a`
@@ -131,7 +128,7 @@ Decisions that shaped the build, and why. Each `Dn` is tagged in the commits tha
 - **When / Area:** days 5-7 · interface, process
 - **Context:** the first UI worked but read as forms and tables; the demo needs the path to be visual.
 - **Options considered:** restyle in place; a reviewed HTML mockup first, then implementation.
-- **Choice:** an approved mockup, then: Inter served locally with a content-versioned stylesheet, dark dot-grid cards, one 1200 px column with a sticky icon nav, a header with plain metrics, a combined next-session + route card with a staged progress bar, gap cards, a two-step setup wizard with star levels and instant validation, and notices above the cards.
+- **Choice:** an approved mockup, then: Inter served locally with a content-versioned stylesheet, dark dot-grid cards, one 1200 px column with a sticky icon nav, a header with plain metrics and a keyboard-accessible saved-time explanation, a combined next-session + route card with padded compact timeline rows, a staged progress bar and a secondary double-check topic completion action, gap cards, a two-step setup wizard with star levels and instant validation, and notices above the cards. Open metric tooltips lift their card above siblings; the muted icon stays unfilled and the tooltip width is viewport-clamped.
 - **Why:** routes, form fields and HTMX targets stayed unchanged, so tests guarded every restyle.
 - **Agent's role:** Codex wrote each UI change from Claude's prompts; Claude ran ruff and pytest and drove headless Edge over CDP for every change, because Codex's sandbox could not open a browser. Claude also reverted a Codex edit that rewrote the challenge text. · **Commits:** tagged `Decision: D12`
 
@@ -157,7 +154,7 @@ Decisions that shaped the build, and why. Each `Dn` is tagged in the commits tha
 
 - **When / Area:** day 6 · agent feature
 - **Context:** "Explain" regenerated on every click, and the tutor section took a full card.
-- **Choice:** an in-process cache per profile and skill, including fallback answers, and a floating "Ask the tutor" dialog that appends messages to the existing graph-checked order endpoint.
+- **Choice:** an in-process cache per profile and skill, including fallbacks, and a persistent chat dialog on the existing order endpoint; optional Add/Remove/Replace suggestions use pure graph validation, deterministic named-skill fallbacks, and gap edits (atomic replace), with stale controls hidden and older suggestions text-only.
 - **Why:** repeat clicks cost no model call. Trade-off: the cache is lost on restart.
 - **Agent's role:** Codex implemented it; Claude counted one request after three clicks. · **Commits:** tagged `Decision: D15`
 
@@ -186,6 +183,14 @@ Decisions that shaped the build, and why. Each `Dn` is tagged in the commits tha
 - **Choice:** five-star level per skill (Tried it, Basics, Solid, Strong, Expert); years removed from forms, models and API; a startup migration drops the old `profileskill.years` column.
 - **Why:** one input per skill, and the level is what the planner uses to classify known and short skills. Old API payloads with `years` are still accepted and ignored.
 - **Agent's role:** Claude raised that the challenge lists "experience"; I chose the level as its measure. · **Commits:** tagged `Decision: D18`
+
+### D19. Started skills stay in front; tutor conversations persist per profile
+
+- **When / Context:** day 7 - reordering displaced started lessons, and reloads erased tutor chat.
+- **Choice:** pin started and finished skills in current order before graph ordering; use the same pure rule for proposals and writes.
+- **Persistence:** store messages with source and proposal snapshot; show the last 50, with controls only on the newest matching reply; explicitly delete messages with the profile (D16).
+- **Why:** progress stays continuous, prerequisites remain authoritative, and stale suggestions cannot be revived.
+- **Agent's role:** Codex implemented both fixes with planner, web, API and UI regression checks.
 
 ## Anything else
 

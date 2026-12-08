@@ -1,0 +1,33 @@
+{% from "_ui.html" import icon %}
+{% macro adjustment(label, symbol, skill, action, profile_id, interactive, replacement=none) -%}
+  {% if interactive %}
+  {% set values = {"skill": skill, "action": action, "tutor_adjustment": true} %}
+  {% if replacement %}{% set values = dict(values, replacement=replacement) %}{% endif %}
+  <button type="button" class="secondary small path-adjustment" aria-label="{{ label }}"
+          hx-post="/profiles/{{ profile_id }}/gap" hx-target="#plan" hx-disabled-elt="this"
+          hx-vals='{{ values | tojson }}'
+          data-path-adjustment>{{ icon(symbol) }}{{ label }}</button>
+  {% else %}
+  <span class="path-adjustment-label">{{ label }}</span>
+  {% endif %}
+{%- endmacro %}
+
+{% macro adjustments_group(edits, graph, profile_id, interactive=true, applied=none) -%}
+{% if edits.add or edits.remove or edits.replace or applied %}
+<div class="path-adjustments" role="group" aria-label="Adjust the path">
+  <h3>Adjust the path</h3>
+  <div class="path-adjustment-actions">
+    {% for skill_id in edits.add %}
+      {{ adjustment("Add " ~ graph[skill_id].name, "i-plus", graph[skill_id].name, "add", profile_id, interactive) }}
+    {% endfor %}
+    {% for skill_id in edits.remove %}
+      {{ adjustment("Remove " ~ graph[skill_id].name, "i-minus", graph[skill_id].name, "remove", profile_id, interactive) }}
+    {% endfor %}
+    {% for old, new in edits.replace %}
+      {{ adjustment("Replace " ~ graph[old].name ~ " with " ~ graph[new].name, "i-transfer", graph[old].name, "replace", profile_id, interactive, graph[new].name) }}
+    {% endfor %}
+    {% if applied %}<button type="button" class="secondary small path-adjustment" disabled aria-label="Applied: {{ applied }}">{{ icon("i-check") }}Applied: {{ applied }}</button>{% endif %}
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}

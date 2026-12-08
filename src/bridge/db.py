@@ -19,6 +19,11 @@ def create_tables() -> None:
         columns = connection.exec_driver_sql("PRAGMA table_info(profileskill)")
         if any(column[1] == "years" for column in columns):
             connection.exec_driver_sql("ALTER TABLE profileskill DROP COLUMN years")
+        columns = connection.exec_driver_sql("PRAGMA table_info(tutormessage)")
+        if not any(column[1] == "adjustments" for column in columns):
+            connection.exec_driver_sql(
+                "ALTER TABLE tutormessage ADD COLUMN adjustments JSON NOT NULL DEFAULT '{}'"
+            )
 
 
 def get_session() -> Iterator[Session]:

@@ -1,0 +1,38 @@
+<div id="path-calendar" data-start-month="{{ calendar_start }}" hidden>
+  {% for month in calendar_months %}
+  <section class="calendar-month" data-calendar-month{% if loop.index0 != calendar_start %} hidden{% endif %} aria-label="{{ month.date.strftime('%B %Y') }}">
+    <header class="calendar-heading">
+      <button type="button" class="secondary small" data-calendar-step="-1" aria-label="Previous month" title="Previous month"{% if loop.first %} disabled{% endif %}>{{ icon("i-back") }}</button>
+      <h3 aria-live="polite">{{ month.date.strftime('%B %Y') }}</h3>
+      <button type="button" class="secondary small" data-calendar-step="1" aria-label="Next month" title="Next month"{% if loop.last %} disabled{% endif %}>{{ icon("i-arrow") }}</button>
+    </header>
+    <div class="calendar-weekdays" aria-hidden="true">{% for name in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] %}<span>{{ name }}</span>{% endfor %}</div>
+    {% for week in month.weeks %}
+    <div class="calendar-week" role="group" aria-label="Week {{ week[0].date.isocalendar().week }}, {{ week[0].date.isocalendar().year }}">
+      <span class="calendar-week-label muted">Week {{ week[0].date.isocalendar().week }}</span>
+      {% for day in week %}
+      <div class="calendar-day{{ ' outside-month' if not day.in_month }}{{ ' weekend' if day.date.weekday() >= 5 }}{{ ' today' if day.is_today }}">
+        <time datetime="{{ day.date.isoformat() }}" aria-label="{{ day.date.strftime('%A, %d %B %Y') }}"{% if day.is_today %} aria-current="date"{% endif %}><span class="calendar-day-name">{{ day.date.strftime('%a') }} </span>{{ day.date.day }}</time>
+        <div class="calendar-sessions">
+        {% for lesson in day.sessions %}
+          {% set is_done = lesson.key in plan.done %}
+          {% set label = lesson.skill_name ~ ' · Session ' ~ lesson.number ~ ': ' ~ lesson.title %}
+          {% if is_done %}
+          <span class="badge skip calendar-session completed" title="{{ label }}" aria-label="Completed: {{ label }}"{% if loop.index > 3 %} data-calendar-extra hidden{% endif %}>{{ icon("i-check") }}<span>{{ lesson.skill_name }}<small>Session {{ lesson.number }}</small></span></span>
+          {% else %}
+          <a class="badge full calendar-session" title="{{ label }}" aria-label="{{ label }}" href="{{ base }}?focus={{ lesson.skill_id }}" hx-get="{{ base }}/plan?focus={{ lesson.skill_id }}" hx-target="#plan" hx-push-url="{{ base }}?focus={{ lesson.skill_id }}"{% if focus == lesson.skill_id %} aria-current="true"{% endif %}{% if loop.index > 3 %} data-calendar-extra hidden{% endif %}><span>{{ lesson.skill_name }}<small>Session {{ lesson.number }}</small></span></a>
+          {% endif %}
+        {% endfor %}
+        {% if day.sessions | length > 3 %}
+          <button type="button" class="secondary small" data-calendar-more="{{ day.sessions | length - 3 }}" aria-expanded="false">+{{ day.sessions | length - 3 }} more</button>
+        {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </section>
+  {% else %}
+  <p class="muted">No sessions to schedule.</p>
+  {% endfor %}
+</div>

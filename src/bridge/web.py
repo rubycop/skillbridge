@@ -17,6 +17,7 @@ from sqlmodel import Session, col, select
 
 from bridge import services
 from bridge.api import ProfileDep, TutorDep, ViewDateDep
+from bridge.calendar import calendar_months
 from bridge.data import POPULAR_ROLES, load_graph, load_resources, load_roles
 from bridge.db import SessionDep
 from bridge.models import ArgueIn, GapAction, GapEdit, Profile, ProfileIn, SkillLevel
@@ -27,6 +28,7 @@ from bridge.planner import (
     InvalidInputError,
     Transfer,
     earned_level,
+    next_lesson,
 )
 from bridge.tutor import MODEL
 
@@ -42,6 +44,7 @@ templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.globals |= {
     "static_version": static_version,
     "skill_names": [skill.name for skill in load_graph()],
+    "graph": load_graph(),
     "role_names": list(load_roles()),
     "popular_roles": POPULAR_ROLES,
     "role_skills": load_roles(),
@@ -140,7 +143,9 @@ def render_plan(
     **extra: Any,
 ) -> HTMLResponse:
     """The #plan region. Writes pass no date, so they always show the real today."""
-    context = plan_context(profile, today or date.today()) | extra
+    context = (
+        plan_context(profile, today or date.today(), request.query_params.get("focus")) | extra
+    )
     return templates.TemplateResponse(request, template, context, status_code=status_code)
 
 
@@ -230,16 +235,29 @@ def visual_skills(profile: Profile, plan: services.Plan) -> list[VisualSkill]:
     return result
 
 
-def plan_context(profile: Profile, on: date) -> dict[str, Any]:
+def plan_context(profile: Profile, on: date, focus: str | None = None) -> dict[str, Any]:
     plan = services.build_plan(profile, on)
+    tutor_history, pending_reply = services.conversation(profile, plan)
     skills = visual_skills(profile, plan)
+    focus_id = next(
+        (skill.id for skill in skills if str(skill.id) == focus and skill.remaining), None
+    )
     learning_skills = sum(bool(item.sessions) for item in plan.gap)
     baseline = learning_skills * Transfer.FULL.sessions
     saved = baseline - plan.progress.total
+    dates = {lesson.key: day for day, lesson in plan.schedule}
+    completion_dates = {c.lesson_key: c.completed_on for c in profile.completions}
+    months = calendar_months(plan.lessons, dates, completion_dates, on)
+    shown = next_lesson(plan.lessons, plan.done, focus_id)
+    start_month = dates[shown.key].replace(day=1) if shown else None
     return {
         "profile": profile,
         "form": ProfileForm.from_profile(profile),
         "plan": plan,
+        "shown_lesson": shown,
+        "focus": focus_id,
+        "tutor_history": tutor_history,
+        "pending_reply": pending_reply,
         "visual_skills": skills,
         "path_stages": [skill for skill in skills if skill.total],
         "plan_stats": {
@@ -251,8 +269,12 @@ def plan_context(profile: Profile, on: date) -> dict[str, Any]:
             "saved_percent": round(100 * saved / baseline) if baseline else 0,
         },
         "on": on,
-        "dates": {lesson.key: day for day, lesson in plan.schedule},
-        "completion_dates": {c.lesson_key: c.completed_on for c in profile.completions},
+        "dates": dates,
+        "completion_dates": completion_dates,
+        "calendar_months": months,
+        "calendar_start": next(
+            (i for i, month in enumerate(months) if month.date == start_month), len(months) - 1
+        ),
     }
 
 
@@ -285,8 +307,10 @@ def create_profile_form(request: Request, form: ProfileFormDep, db: SessionDep) 
 
 
 @router.get("/profiles/{profile_id}")
-def profile_page(request: Request, profile: ProfileDep, on: ViewDateDep) -> HTMLResponse:
-    context = plan_context(profile, on)
+def profile_page(
+    request: Request, profile: ProfileDep, on: ViewDateDep, focus: str | None = None
+) -> HTMLResponse:
+    context = plan_context(profile, on, focus)
     return templates.TemplateResponse(request, "profile.html", context)
 
 
@@ -334,11 +358,32 @@ def edit_gap_part(
     db: SessionDep,
     skill: Annotated[str, Form()],
     action: Annotated[GapAction, Form()],
+    replacement: Annotated[str | None, Form()] = None,
+    tutor_adjustment: Annotated[bool, Form()] = False,
 ) -> HTMLResponse:
     if (found := load_graph().find(skill.strip())) is None:
         return plan_error(request, profile, f"Unknown skill: {skill}")
-    change = services.edit_gap(db, profile, GapEdit(skill_id=found.id, action=action), date.today())
-    return render_plan(request, profile, diff=change.diff)
+    target = load_graph().find(replacement) if replacement else None
+    if replacement is not None and target is None:
+        return plan_error(request, profile, f"Unknown replacement skill: {replacement}")
+    try:
+        edit = GapEdit(
+            skill_id=found.id, action=action, replacement_id=target.id if target else None
+        )
+        change = services.edit_gap(db, profile, edit, date.today())
+    except InvalidInputError as exc:
+        return plan_error(request, profile, str(exc))
+    label = (
+        f"Replace {found.name} with {target.name}"
+        if action is GapAction.REPLACE
+        else f"{action.value.capitalize()} {found.name}"
+    )
+    return render_plan(
+        request,
+        profile,
+        diff=change.diff,
+        applied_adjustment=label if tutor_adjustment else None,
+    )
 
 
 @router.post("/profiles/{profile_id}/lessons/{key}/done")
@@ -350,7 +395,11 @@ def complete_lesson_part(
     except InvalidInputError as exc:
         return plan_error(request, profile, str(exc))
     return render_plan(
-        request, profile, completed=done.completed, skill_finished=done.skill_finished
+        request,
+        profile,
+        completed=done.completed,
+        skill_finished=done.skill_finished,
+        template="_plan.html" if request.headers.get("HX-Request") else "profile.html",
     )
 
 
@@ -359,6 +408,37 @@ def undo_lesson_part(
     request: Request, key: str, profile: ProfileDep, db: SessionDep
 ) -> HTMLResponse:
     services.undo_lesson(db, profile, key, date.today())
+    return render_plan(request, profile)
+
+
+@router.post("/profiles/{profile_id}/skills/{skill_id}/done")
+def complete_skill_part(
+    request: Request, skill_id: int, profile: ProfileDep, db: SessionDep
+) -> HTMLResponse:
+    try:
+        done = services.complete_skill(db, profile, skill_id, date.today())
+    except InvalidInputError as exc:
+        return plan_error(request, profile, str(exc))
+    return render_plan(
+        request,
+        profile,
+        completed_skill=done.completed,
+        template="_plan.html" if request.headers.get("HX-Request") else "profile.html",
+    )
+
+
+@router.post("/profiles/{profile_id}/skills/{skill_id}/undo")
+def undo_skill_part(
+    request: Request,
+    skill_id: int,
+    profile: ProfileDep,
+    db: SessionDep,
+    keys: Annotated[list[str], Form()],
+) -> HTMLResponse:
+    try:
+        services.undo_skill(db, profile, skill_id, keys, date.today())
+    except InvalidInputError as exc:
+        return plan_error(request, profile, str(exc))
     return render_plan(request, profile)
 
 
@@ -390,9 +470,13 @@ def note_part(
 
 @router.post("/profiles/{profile_id}/tutor/argue")
 def argue_part(
-    request: Request, profile: ProfileDep, tutor: TutorDep, data: Annotated[ArgueIn, Form()]
+    request: Request,
+    profile: ProfileDep,
+    tutor: TutorDep,
+    db: SessionDep,
+    data: Annotated[ArgueIn, Form()],
 ) -> HTMLResponse:
-    reply = services.argue(profile, data.message, tutor)
+    reply = services.argue(db, profile, data.message, tutor)
     context = {"reply": reply, "profile": profile}
     return templates.TemplateResponse(request, "_order_reply.html", context)
 

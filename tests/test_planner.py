@@ -12,14 +12,17 @@ from bridge.planner import (
     build_lessons,
     diff_paths,
     earned_level,
+    keep_started_first,
     missed_days,
     move_first,
+    next_lesson,
     order_problems,
     progress,
     resolve_goal,
     role_skill_ids,
     schedule,
     skills_mentioned,
+    valid_adjustments,
 )
 
 
@@ -30,6 +33,39 @@ def graph() -> SkillGraph:
 
 def sid(graph: SkillGraph, name: str) -> int:
     return graph.find(name).id
+
+
+def test_adjustments_are_capped_independent_and_use_canonical_skill_ids(graph):
+    skills = list(graph)
+    path = [s.id for s in skills[:8]]
+    additions = [s.name for s in skills[8:16]]
+    pairs = [(skills[i].name, skills[i + 16].name) for i in range(5)]
+    edits = valid_adjustments(
+        graph,
+        path,
+        {},
+        add=[*additions, *additions, pairs[0][1], "unknown"],
+        remove=[pairs[0][0], *[s.name for s in skills[3:8]], "unknown"],
+        replace=[pairs[0], pairs[0], (pairs[1][0], pairs[0][1]), *pairs[1:]],
+    )
+    assert edits.add == tuple(s.id for s in skills[8:11])
+    assert edits.remove == tuple(s.id for s in skills[3:6])
+    assert edits.replace == tuple((skills[i].id, skills[i + 16].id) for i in range(3))
+    touched = [*edits.add, *edits.remove, *(s for pair in edits.replace for s in pair)]
+    assert len(touched) == len(set(touched))
+
+
+def test_adjustments_exclude_known_skills_but_allow_refreshers(graph):
+    names = ["Docker", "SQL", "Python", "Linux", "Vue.js"]
+    levels = {sid(graph, name): level for name, level in zip(names, range(1, 6), strict=True)}
+    edits = valid_adjustments(graph, [], levels, add=names)
+    assert edits.add == (sid(graph, "Docker"), sid(graph, "SQL"))
+    assert not valid_adjustments(
+        graph,
+        [sid(graph, "Docker")],
+        levels,
+        replace=[("Docker", "Python"), ("SQL", "React.js"), ("Docker", "Docker")],
+    ).replace
 
 
 def by_name(graph, gap):
@@ -165,6 +201,34 @@ def test_progress_reports_next_and_finished_skills(graph):
 
 
 @pytest.mark.parametrize(
+    "focus,completed,expected",
+    [
+        (None, (), 0),
+        ("Node.js", (), 6),
+        ("Node.js", (6, 8), 7),
+        ("Docker", (), 0),  # known skill outside the path
+        ("unknown", (), 0),
+        ("Node.js", tuple(range(6, 12)), 0),
+        ("Node.js", tuple(range(12)), None),
+    ],
+)
+def test_next_lesson_focus_preserves_plan_order_and_skips_done(graph, focus, completed, expected):
+    lessons = lessons_for(graph, {}, "Node.js")
+    before = list(lessons)
+    done = {lessons[index].key for index in completed}
+    skill_id = None if focus is None else -1 if focus == "unknown" else sid(graph, focus)
+    assert next_lesson(lessons, done, skill_id) == (
+        lessons[expected] if expected is not None else None
+    )
+    assert lessons == before
+    assert done == {lessons[index].key for index in completed}
+
+
+def test_next_lesson_empty_plan():
+    assert next_lesson([], set(), 1) is None
+
+
+@pytest.mark.parametrize(
     "start,done,total,expected",
     [
         (0, 0, 6, 0),
@@ -259,3 +323,32 @@ def test_order_problems_explain_what_the_graph_forbids(graph):
     assert order_problems(graph, path, [js, node])  # a skill went missing
     assert move_first(graph, path, [node]) == [js, node, docker]  # JavaScript stays in front
     assert move_first(graph, path, [docker]) == [docker, js, node]
+
+
+@pytest.mark.parametrize("completed", [0, 1, 6, 7])
+def test_started_and_finished_skills_keep_their_relative_order(graph, completed):
+    gap = analyze_gap(graph, {}, [sid(graph, "Node.js"), sid(graph, "Docker")])
+    path = [item.skill_id for item in gap]
+    lessons = build_lessons(graph, gap)
+    started = {lesson.skill_id for lesson in lessons[:completed]}
+    proposal = move_first(graph, path, [sid(graph, "Docker")])
+    result = keep_started_first(path, proposal, started)
+    assert result[: len(started)] == [s for s in path if s in started]
+    assert sorted(result) == sorted(path)
+    assert not order_problems(graph, path, result)
+    if not completed:
+        assert result == proposal
+
+
+def test_graph_prerequisites_still_override_started_skill_priority(graph):
+    js, node, docker = (sid(graph, name) for name in ("JavaScript", "Node.js", "Docker"))
+    path = [docker, js, node]
+    pinned = keep_started_first(path, [js, node, docker], {node})
+    result = graph.order(pinned)
+    assert result == [js, node, docker]
+    assert not order_problems(graph, path, result)
+
+
+@pytest.mark.parametrize("proposal", [[1, 1, 2], [2], [1, 2, 99]])
+def test_pinning_leaves_malformed_orders_for_validation(proposal):
+    assert keep_started_first([1, 2], proposal, {1}) == proposal

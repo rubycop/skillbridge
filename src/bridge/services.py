@@ -1,29 +1,41 @@
 """Use cases: load a profile from the DB, run the pure planner on it, apply changes."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from threading import Lock
 
 from sqlmodel import Session
 
 from bridge.data import load_graph
-from bridge.models import Completion, GapAction, GapEdit, Profile, ProfileIn, ProfileSkill
+from bridge.models import (
+    ChatRole,
+    Completion,
+    GapAction,
+    GapEdit,
+    Profile,
+    ProfileIn,
+    ProfileSkill,
+    TutorMessage,
+)
 from bridge.planner import (
     GapItem,
     GoalKind,
     InvalidInputError,
     Lesson,
+    PathAdjustments,
     PathDiff,
     Progress,
     analyze_gap,
     build_lessons,
     diff_paths,
+    keep_started_first,
     missed_days,
     order_problems,
     path_skills,
     progress,
     resolve_goal,
     schedule,
+    valid_adjustments,
 )
 from bridge.tutor import Note, OrderReply, ProjectRead, Tutor
 
@@ -102,7 +114,7 @@ def create_profile(db: Session, data: ProfileIn) -> Profile:
 def delete_profile(db: Session, profile: Profile) -> None:
     with _notes_lock:
         # SQLite foreign keys are disabled; delete children explicitly in this transaction.
-        for child in [*profile.skills, *profile.completions]:
+        for child in [*profile.skills, *profile.completions, *profile.tutor_messages]:
             db.delete(child)
         db.delete(profile)
         db.commit()
@@ -120,6 +132,12 @@ class Change:
 class LessonDone:
     completed: Lesson
     skill_finished: bool
+    plan: Plan
+
+
+@dataclass(frozen=True, slots=True)
+class SkillDone:
+    completed: list[Lesson]
     plan: Plan
 
 
@@ -148,6 +166,23 @@ def update_profile(db: Session, profile: Profile, data: ProfileIn, today: date) 
 def edit_gap(db: Session, profile: Profile, edit: GapEdit, today: date) -> Change:
     _check_skills([edit.skill_id])
     before = build_plan(profile, today)
+    if edit.action is GapAction.REPLACE:
+        if edit.replacement_id is None:
+            raise InvalidInputError("a replacement skill is required")
+        _check_skills([edit.replacement_id])
+        graph = load_graph()
+        valid = valid_adjustments(
+            graph,
+            path_skills(before.gap),
+            skill_levels(profile),
+            replace=[(graph[edit.skill_id].name, graph[edit.replacement_id].name)],
+        )
+        if not valid.replace:
+            raise InvalidInputError(
+                "replace requires a path skill and a new, not already known skill"
+            )
+    elif edit.replacement_id is not None:
+        raise InvalidInputError("a replacement skill is only valid for replace")
     added = [s for s in profile.added if s != edit.skill_id]
     removed = [s for s in profile.removed if s != edit.skill_id]
     match edit.action:
@@ -155,6 +190,9 @@ def edit_gap(db: Session, profile: Profile, edit: GapEdit, today: date) -> Chang
             added.append(edit.skill_id)
         case GapAction.REMOVE:
             removed.append(edit.skill_id)
+        case GapAction.REPLACE:
+            removed = [s for s in removed if s != edit.replacement_id] + [edit.skill_id]
+            added = [s for s in added if s != edit.replacement_id] + [edit.replacement_id]
     profile.added, profile.removed = added, removed  # new lists so the JSON columns are saved
     return _save_and_diff(db, profile, before, today)
 
@@ -180,12 +218,44 @@ def undo_lesson(db: Session, profile: Profile, key: str, today: date) -> Plan:
     return build_plan(profile, today)
 
 
+def complete_skill(db: Session, profile: Profile, skill_id: int, today: date) -> SkillDone:
+    plan = build_plan(profile, today)
+    remaining = [
+        lesson
+        for lesson in plan.lessons
+        if lesson.skill_id == skill_id and lesson.key not in plan.done
+    ]
+    if not remaining:
+        raise InvalidInputError(f"skill {skill_id} has no remaining lessons in the current path")
+    profile.completions.extend(
+        Completion(lesson_key=lesson.key, completed_on=today) for lesson in remaining
+    )
+    _save(db, profile)
+    return SkillDone(remaining, build_plan(profile, today))
+
+
+def undo_skill(db: Session, profile: Profile, skill_id: int, keys: list[str], today: date) -> Plan:
+    lessons = build_plan(profile, today).lessons
+    valid_keys = {lesson.key for lesson in lessons if lesson.skill_id == skill_id}
+    if not keys or not set(keys) <= valid_keys:
+        raise InvalidInputError("undo requires lesson keys from this skill in the current path")
+    for completion in profile.completions:
+        if completion.lesson_key in keys and completion.completed_on == today:
+            db.delete(completion)
+    db.commit()
+    db.refresh(profile)
+    return build_plan(profile, today)
+
+
 # --- order and tutor -----------------------------------------------------------------------
 
 
 def set_order(db: Session, profile: Profile, order: list[int], today: date) -> Plan:
     """Apply a new order of the path's skills (checked against the graph); [] resets it."""
-    path = path_skills(build_gap(profile))
+    plan = build_plan(profile, today)
+    path = path_skills(plan.gap)
+    if order:
+        order = _started_order(plan, order)
     if order and (problems := order_problems(load_graph(), path, order)):
         raise InvalidInputError("; ".join(problems))
     profile.order = list(order)  # a new list so the JSON column is saved
@@ -204,8 +274,93 @@ def explain(profile: Profile, skill_id: int, tutor: Tutor) -> Note:
         return _notes[key]
 
 
-def argue(profile: Profile, message: str, tutor: Tutor) -> OrderReply:
-    return tutor.argue(load_graph(), build_gap(profile), message)
+def _started_skills(plan: Plan) -> set[int]:
+    return {lesson.skill_id for lesson in plan.lessons if lesson.key in plan.done}
+
+
+def _started_order(plan: Plan, proposal: list[int]) -> list[int]:
+    path = path_skills(plan.gap)
+    order = keep_started_first(path, proposal, _started_skills(plan))
+    return load_graph().order(order) if order != proposal else order
+
+
+def _chat_path(plan: Plan) -> list[str]:
+    return [lesson.key + (":done" if lesson.key in plan.done else "") for lesson in plan.lessons]
+
+
+def conversation(profile: Profile, plan: Plan) -> tuple[list[TutorMessage], OrderReply | None]:
+    history = profile.tutor_messages[-50:]
+    latest = history[-1] if history else None
+    if latest is None or latest.role != ChatRole.TUTOR:
+        return history, None
+    graph = load_graph()
+    path = path_skills(plan.gap)
+    proposal = (
+        latest.proposal if latest.path == _chat_path(plan) and latest.proposal != path else []
+    )
+    stored = PathAdjustments.model_validate(latest.adjustments)
+    adjustments = valid_adjustments(
+        graph,
+        path,
+        skill_levels(profile),
+        add=[graph[s].name for s in stored.add if s in graph],
+        remove=[graph[s].name for s in stored.remove if s in graph],
+        replace=[
+            (graph[a].name, graph[b].name) for a, b in stored.replace if a in graph and b in graph
+        ],
+    )
+    if not proposal and not any(adjustments.model_dump().values()):
+        return history, None
+    return history, OrderReply(
+        latest.text,
+        tuple(proposal) or None,
+        tuple(graph[s].name for s in proposal),
+        latest.source,
+        latest.why_offline,
+        adjustments=adjustments,
+    )
+
+
+def argue(db: Session, profile: Profile, message: str, tutor: Tutor) -> OrderReply:
+    graph = load_graph()
+    plan = build_plan(profile, date.today())
+    reply = tutor.argue(graph, plan.gap, message, skill_levels(profile))
+    if reply.proposal:
+        proposal = _started_order(plan, list(reply.proposal))
+        if proposal != list(reply.proposal):
+            started_ids = _started_skills(plan)
+            started = [s for s in path_skills(plan.gap) if s in started_ids]
+            names = ", ".join(graph[s].name for s in started)
+            pinned = (
+                f"{names} stays first because you already started it."
+                if len(started) == 1
+                else f"{names} stay first, in their current order, "
+                "because you already started them."
+            )
+            reply = replace(
+                reply,
+                reply=f"{reply.reply} {pinned}",
+                proposal=tuple(proposal),
+                proposal_names=tuple(graph[s].name for s in proposal),
+            )
+        if proposal == path_skills(plan.gap):
+            reply = replace(reply, proposal=None, proposal_names=())
+    profile.tutor_messages.extend(
+        [
+            TutorMessage(role=ChatRole.USER, text=message),
+            TutorMessage(
+                role=ChatRole.TUTOR,
+                text=reply.reply,
+                source=reply.source,
+                why_offline=reply.why_offline,
+                proposal=list(reply.proposal or ()),
+                path=_chat_path(plan),
+                adjustments=reply.adjustments.model_dump(mode="json"),
+            ),
+        ]
+    )
+    _save(db, profile)
+    return reply
 
 
 def read_project(profile: Profile, tutor: Tutor) -> ProjectRead:

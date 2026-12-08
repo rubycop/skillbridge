@@ -798,6 +798,8 @@ label > .dropdown {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
+  /* Every action swaps #plan whole; scroll anchoring on the removed focused button jumped the page. */
+  overflow-anchor: none;
 }
 .profile-header > *,
 .row-between > *,
@@ -827,6 +829,130 @@ label > .dropdown {
   list-style: none;
   padding: 0;
   margin: 12px 0 0;
+}
+.learning-path-header,
+.calendar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.learning-path-header h2,
+.calendar-heading h3 {
+  margin: 0;
+}
+.calendar-heading {
+  margin-block: var(--space-4);
+}
+.calendar-heading button {
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+}
+.calendar-weekdays,
+.calendar-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.calendar-weekdays {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+  padding-block: var(--space-2);
+}
+.calendar-week {
+  border-top: 1px solid var(--border);
+}
+.calendar-week-label,
+.calendar-day-name {
+  display: none;
+}
+.calendar-day {
+  min-width: 0;
+  min-height: 7rem;
+  padding: var(--space-2);
+  border-inline-start: 1px solid var(--border);
+}
+.calendar-day:last-child {
+  border-inline-end: 1px solid var(--border);
+}
+.calendar-day > time {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.calendar-day.weekend {
+  background: var(--bg);
+}
+.calendar-day.outside-month > time {
+  opacity: 0.4;
+}
+.calendar-day.today {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+.calendar-day.today > time {
+  color: var(--accent);
+}
+.calendar-sessions {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+.calendar-session.badge {
+  display: flex;
+  align-items: start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.calendar-session > span {
+  min-width: 0;
+}
+.calendar-session small {
+  display: block;
+  font-weight: normal;
+}
+.calendar-session.completed {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.calendar-session[aria-current='true'] {
+  outline: 1px solid var(--accent);
+}
+@media (max-width: 600px) {
+  .calendar-weekdays {
+    display: none;
+  }
+  .calendar-week {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--space-2);
+  }
+  .calendar-week-label,
+  .calendar-day-name {
+    display: inline;
+  }
+  .calendar-day {
+    display: grid;
+    grid-template-columns: 4rem minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-2);
+    min-height: 0;
+    border: 0;
+  }
+  .calendar-day:last-child {
+    border: 0;
+  }
+  .calendar-day.outside-month {
+    display: none;
+  }
+  .calendar-sessions {
+    margin: 0;
+  }
 }
 .session-row {
   display: flex;
@@ -1566,6 +1692,49 @@ button.choice-row {
 .kpi:last-child strong {
   color: var(--accent);
 }
+.metric-help {
+  display: inline-block;
+  position: relative;
+  vertical-align: middle;
+}
+.card:has(
+    .metric-help:not([data-tooltip-dismissed]):is(:hover, :focus-within)
+  ) {
+  z-index: 3;
+}
+.metric-help > button.ghost {
+  min-height: 1.5rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.metric-help > button.ghost:is(:hover, :focus) {
+  color: var(--text);
+}
+.metric-help > button:focus:not(:focus-visible) {
+  outline: none;
+}
+.metric-help [role='tooltip'] {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  top: 100%;
+  width: min(16rem, calc(100vw - 2 * var(--gutter)));
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  color: var(--text);
+  box-shadow: var(--menu-shadow);
+  visibility: hidden;
+}
+.metric-help:not([data-tooltip-dismissed]):is(:hover, :focus-within)
+  [role='tooltip'] {
+  visibility: visible;
+}
 .route-heading {
   margin: 1.5rem 0 1.25rem;
 }
@@ -1579,25 +1748,30 @@ button.choice-row {
   margin: 0;
 }
 .path-item {
-  display: grid;
-  grid-template-columns: 2.75rem minmax(0, 1fr);
-  gap: 0.875rem;
   position: relative;
-  padding-bottom: 1.375rem;
 }
-.path-item:not(:last-child)::before {
+.path-item::before {
   content: '';
   position: absolute;
-  left: 1.3125rem;
-  top: 2.75rem;
+  left: calc(var(--space-3) + 1.375rem - 0.5px);
+  top: 0;
   bottom: 0;
   width: 1px;
-  background: #3a3a3d;
+  background: var(--border);
+  z-index: 1;
+  pointer-events: none;
+}
+.path-item:first-child::before {
+  top: 50%;
+}
+.path-item:last-child::before {
+  bottom: 50%;
 }
 .progress-ring {
   width: 2.75rem;
   height: 2.75rem;
   position: relative;
+  z-index: 2;
 }
 .progress-ring > svg {
   width: 100%;
@@ -1627,13 +1801,42 @@ button.choice-row {
 .path-item.next .ring-text {
   color: var(--accent);
 }
+.route-step {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  position: relative;
+}
+.route-choice {
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+}
+.route-choice:is(:hover, :focus-visible) {
+  background: var(--field);
+}
+.route-choice[aria-current='true'] {
+  background: color-mix(in srgb, var(--surface), var(--accent) 6%);
+}
+.route-choice:is(:hover, :focus-visible, [aria-current='true']) h3 {
+  color: var(--accent);
+}
 .path-content h3 {
   font-size: 1rem;
   margin: 0;
+  overflow-wrap: anywhere;
+}
+.path-content .row-between {
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+.path-content .row-between .badge {
+  flex-shrink: 0;
 }
 .path-content p {
   font-size: 0.8125rem;
-  margin: 0.25rem 0 0.4375rem;
+  margin: var(--space-1) 0 0;
   color: var(--muted);
 }
 .path-content .badge {
@@ -2114,7 +2317,7 @@ button.choice-row {
 .route-scroll {
   max-height: 18rem;
   overflow-y: auto;
-  padding-right: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
   scrollbar-width: thin;
   scrollbar-color: var(--input-border) transparent;
 }
@@ -2299,6 +2502,26 @@ body:has(.tutor-dialog[open]) {
 }
 .tutor-text {
   white-space: pre-wrap;
+}
+.path-adjustment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.path-adjustment-actions .path-adjustment {
+  height: auto;
+  max-width: 100%;
+  min-height: 2.25rem;
+  border-radius: 1.25rem;
+  white-space: normal;
+  text-align: left;
+}
+.path-adjustment .icon {
+  flex: none;
+}
+.path-adjustment-label {
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
 .tutor-answer .tutor-text:first-child {
   margin-top: 0;

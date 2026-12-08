@@ -9,25 +9,29 @@ checked against the graph before anyone can apply it.
 import logging
 import os
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cache
 from typing import Annotated
 
 import httpx
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 from bridge.graph import SkillGraph
 from bridge.planner import (
     SESSION_MINUTES,
+    SOLID_LEVEL,
     GapItem,
+    PathAdjustments,
     Transfer,
     builds_on,
     lesson_titles,
+    mentioned_adjustments,
     move_first,
     order_problems,
     path_skills,
     skills_mentioned,
+    valid_adjustments,
 )
 
 log = logging.getLogger(__name__)
@@ -66,9 +70,17 @@ class NoteAnswer(BaseModel):
     task: Text
 
 
+class ReplacementAnswer(BaseModel):
+    source: str = Field(alias="from")
+    target: str = Field(alias="to")
+
+
 class OrderAnswer(BaseModel):
     reply: Text
     order: list[str]  # every path skill by name, in the order the tutor recommends
+    add: list[str] = Field(default_factory=list)
+    remove: list[str] = Field(default_factory=list)
+    replace: list[ReplacementAnswer] = Field(default_factory=list)
 
 
 class ProjectAnswer(BaseModel):
@@ -97,6 +109,7 @@ class OrderReply:
     source: Source
     why_offline: str | None = None
     rejected: tuple[str, ...] = ()  # why the model's own proposal was refused
+    adjustments: PathAdjustments = field(default_factory=PathAdjustments)
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,8 +183,17 @@ class Tutor:
             return fallback_note(graph, item, why_offline=str(exc))
         return Note(item.skill_id, item.name, answer.note, answer.task, Source.MODEL)
 
-    def argue(self, graph: SkillGraph, gap: Sequence[GapItem], message: str) -> OrderReply:
+    def argue(
+        self,
+        graph: SkillGraph,
+        gap: Sequence[GapItem],
+        message: str,
+        levels: Mapping[int, int] | None = None,
+    ) -> OrderReply:
         path = path_skills(gap)
+        levels = levels or {
+            item.skill_id: SOLID_LEVEL for item in gap if item.transfer is Transfer.SKIP
+        }
         message = message.strip()[:MAX_MESSAGE]
         rules = "; ".join(
             f"{graph[d].name} builds on {graph[a].name}" for a, d in builds_on(graph, path)
@@ -188,14 +210,31 @@ class Tutor:
             "Agree when their reason is sound and the graph allows it; otherwise defend the "
             "current order and name the rule. "
             "Write `reply`: two to four sentences to the developer. "
-            "Set `order` to the order you recommend: all the same skill names, each once."
+            "Set `order` to the order you recommend: all the same skill names, each once.\n"
+            f"Graph skills (use only these names): {', '.join(s.name for s in graph)}.\n"
+            f"Already known: {_names(graph, [s for s in levels if levels[s] >= SOLID_LEVEL])}.\n"
+            "Optionally suggest at most 3 `add`, 3 `remove`, and 3 `replace` edits. "
+            "Add only skills outside the path that are not already known (level >= 3); "
+            "remove only path skills. Each replacement has `from` (on the path) and `to` "
+            "(a valid add). Do not repeat skills or conflict with another edit. "
+            "Keep these edits separate from `order`; the user applies each explicitly."
         )
         try:
             answer = self.ask(OrderAnswer, prompt)
         except TutorOfflineError as exc:
             log.warning("tutor argue offline: %s", exc)
-            return fallback_argue(graph, gap, message, why_offline=str(exc))
-        return checked_reply(graph, path, answer)
+            return fallback_argue(graph, gap, message, levels=levels, why_offline=str(exc))
+        return replace(
+            checked_reply(graph, path, answer),
+            adjustments=valid_adjustments(
+                graph,
+                path,
+                levels,
+                add=answer.add,
+                remove=answer.remove,
+                replace=[(pair.source, pair.target) for pair in answer.replace],
+            ),
+        )
 
     def read_project(self, graph: SkillGraph, text: str, exclude: Collection[int]) -> ProjectRead:
         """Skills from the graph that a project needs but its text does not name."""
@@ -283,10 +322,19 @@ def fallback_note(graph: SkillGraph, item: GapItem, *, why_offline: str | None =
 
 
 def fallback_argue(
-    graph: SkillGraph, gap: Sequence[GapItem], message: str, *, why_offline: str | None = None
+    graph: SkillGraph,
+    gap: Sequence[GapItem],
+    message: str,
+    *,
+    levels: Mapping[int, int] | None = None,
+    why_offline: str | None = None,
 ) -> OrderReply:
     """Move the skills the message names as early as the graph allows, and say why."""
     path = path_skills(gap)
+    levels = levels or {
+        item.skill_id: SOLID_LEVEL for item in gap if item.transfer is Transfer.SKIP
+    }
+    adjustments = mentioned_adjustments(graph, path, levels, message)
     wanted = [s for s in skills_mentioned(graph, message) if s in path]
     if not wanted:
         rules = [f"{graph[d].name} builds on {graph[a].name}" for a, d in builds_on(graph, path)]
@@ -295,7 +343,7 @@ def fallback_argue(
             + (f" ({'; '.join(rules)})" if rules else "")
             + ". Name a skill from your path to move it earlier."
         )
-        return OrderReply(reply, None, (), Source.OFFLINE, why_offline)
+        return OrderReply(reply, None, (), Source.OFFLINE, why_offline, adjustments=adjustments)
     proposal = move_first(graph, path, wanted)
     names = _names(graph, wanted)
     blockers = _names(
@@ -308,7 +356,10 @@ def fallback_argue(
         reply = f"Moved {names} as early as the skill graph allows."
     if blockers:
         reply += f" {it.capitalize()} still {comes} after {blockers}, which {it} {builds} on."
-    return _proposal(reply, graph, path, proposal, Source.OFFLINE, why_offline)
+    return replace(
+        _proposal(reply, graph, path, proposal, Source.OFFLINE, why_offline),
+        adjustments=adjustments,
+    )
 
 
 def fallback_project(

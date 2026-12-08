@@ -216,22 +216,69 @@ function mountProfiles(root) {
 mountProfiles(document);
 mountLevels(document);
 mountRoute(document);
+mountPathViews(document);
+let reopenTutor = false;
+let focusBeforeSwap = null;
+document.body.addEventListener('htmx:beforeSwap', (event) => {
+  const active = document.activeElement;
+  focusBeforeSwap =
+    event.detail.target.id === 'plan' && event.detail.target.contains(active)
+      ? {
+          section: active.closest('[id]')?.id,
+          text: active.textContent.trim(),
+        }
+      : null;
+});
+// Put focus back on the same control in the new #plan, so it never jumps to another section.
+function restoreFocus() {
+  const section =
+    focusBeforeSwap && document.getElementById(focusBeforeSwap.section);
+  const match = [...(section?.querySelectorAll('button, a[href]') ?? [])].find(
+    (control) => control.textContent.trim() === focusBeforeSwap.text,
+  );
+  match?.focus({ preventScroll: true });
+  focusBeforeSwap = null;
+}
 document.body.addEventListener('htmx:afterSwap', (event) => {
   mountProfiles(event.target);
   mountLevels(event.target);
   if (event.target.id === 'plan') {
     mountSectionNav();
     mountRoute(event.target);
+    mountPathViews(event.target);
+    if (!reopenTutor) restoreFocus();
+    if (reopenTutor) {
+      const dialog = document.getElementById('tutor-chat');
+      dialog.showModal();
+      const thread = dialog.querySelector('.tutor-thread');
+      thread.scrollTop = thread.scrollHeight;
+      dialog.querySelector('textarea').focus();
+      reopenTutor = false;
+    }
   }
   if (event.target.id.startsWith('note-')) {
     event.target.hidden = false;
-    event.target
-      .closest('.gap-card')
-      .querySelector('[data-explain]')
+    document
+      .querySelector(`[data-explain][aria-controls="${event.target.id}"]`)
       .setAttribute('aria-expanded', 'true');
   }
-  if (event.target.id === 'tutor-reply')
+  if (event.target.id === 'tutor-reply') {
+    const replies = event.target.querySelectorAll('.tutor-bubble');
+    Array.from(replies)
+      .slice(0, -1)
+      .forEach((reply) => {
+        reply.querySelector('[data-order-proposal]')?.remove();
+        reply.querySelectorAll('[data-path-adjustment]').forEach((button) => {
+          const text = document.createElement('span');
+          text.className = 'path-adjustment-label';
+          text.textContent = button.textContent;
+          button.replaceWith(text);
+        });
+      });
+    while (event.target.children.length > 50)
+      event.target.firstElementChild.remove();
     event.target.scrollTop = event.target.scrollHeight;
+  }
   if (event.target.id === 'saved-profiles')
     event.target.querySelector('[data-profile-deleted]')?.focus();
 });
@@ -256,6 +303,10 @@ document.addEventListener('click', (event) => {
     );
 });
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape')
+    document
+      .querySelector('.metric-help:is(:hover, :focus-within)')
+      ?.setAttribute('data-tooltip-dismissed', '');
   if (event.key === 'Escape' && event.target.closest('.delete-profile-form')) {
     event.preventDefault();
     setDeleteConfirmation(event.target.closest('li'), false);
@@ -264,10 +315,70 @@ document.addEventListener('keydown', (event) => {
 
 function mountRoute(root) {
   const route = root.querySelector('.route-scroll');
-  const current = route?.querySelector('.path-item.next');
+  const current =
+    route?.querySelector('.route-choice[aria-current="true"]') ??
+    route?.querySelector('.path-item.next');
   if (current)
     route.scrollTop =
       current.getBoundingClientRect().top - route.getBoundingClientRect().top;
+}
+
+function mountPathViews(root) {
+  const path = root.querySelector('#learning-path');
+  if (!path || path.dataset.mounted) return;
+  path.dataset.mounted = 'true';
+  const controls = path.querySelector('[data-path-switch]');
+  const buttons = [...controls.querySelectorAll('[data-path-view]')];
+  const list = path.querySelector('#path-list');
+  const calendar = path.querySelector('#path-calendar');
+  const months = [...calendar.querySelectorAll('[data-calendar-month]')];
+  let current = Number(calendar.dataset.startMonth);
+
+  function showView(view) {
+    list.hidden = view === 'calendar';
+    calendar.hidden = view !== 'calendar';
+    for (const button of buttons)
+      button.setAttribute(
+        'aria-pressed',
+        String(button.dataset.pathView === view),
+      );
+  }
+
+  let view = 'list';
+  try {
+    if (window.localStorage.getItem('learning-path-view') === 'calendar')
+      view = 'calendar';
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+  showView(view);
+  controls.hidden = false;
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      showView(button.dataset.pathView);
+      try {
+        window.localStorage.setItem(
+          'learning-path-view',
+          button.dataset.pathView,
+        );
+      } catch {
+        // The switch still works without persistence.
+      }
+    });
+  }
+  for (const button of calendar.querySelectorAll('[data-calendar-step]')) {
+    button.addEventListener('click', () => {
+      const step = Number(button.dataset.calendarStep);
+      const next = current + step;
+      if (next < 0 || next >= months.length) return;
+      months[current].hidden = true;
+      months[next].hidden = false;
+      current = next;
+      months[current]
+        .querySelector('[data-calendar-step]:not(:disabled)')
+        .focus();
+    });
+  }
 }
 
 let sectionObserver;
@@ -319,11 +430,27 @@ document.addEventListener('click', (event) => {
     const editor = document.getElementById('profile-editor');
     editor.open = edit.tagName === 'BUTTON' ? !editor.open : true;
   }
-  if (event.target.closest('[data-open-tutor]'))
-    document.getElementById('tutor-chat').showModal();
+  if (event.target.closest('[data-open-tutor]')) {
+    const dialog = document.getElementById('tutor-chat');
+    dialog.showModal();
+    const thread = dialog.querySelector('.tutor-thread');
+    thread.scrollTop = thread.scrollHeight;
+  }
   if (event.target.closest('[data-close-tutor]'))
     document.getElementById('tutor-chat').close();
   if (event.target.closest('[data-reload]')) window.location.reload();
+  const more = event.target.closest('[data-calendar-more]');
+  if (more) {
+    const expanded = more.getAttribute('aria-expanded') !== 'true';
+    for (const chip of more
+      .closest('.calendar-day')
+      .querySelectorAll('[data-calendar-extra]'))
+      chip.hidden = !expanded;
+    more.setAttribute('aria-expanded', String(expanded));
+    more.textContent = expanded
+      ? 'Show fewer'
+      : `+${more.dataset.calendarMore} more`;
+  }
   const keep = event.target.closest('[data-keep-order]');
   if (keep) {
     const answer = keep.closest('.tutor-answer');
@@ -333,6 +460,14 @@ document.addEventListener('click', (event) => {
     status.hidden = false;
   }
 });
+
+for (const name of ['pointerover', 'focusin']) {
+  document.addEventListener(name, (event) => {
+    event.target
+      .closest('.metric-help')
+      ?.removeAttribute('data-tooltip-dismissed');
+  });
+}
 
 // Stop HTMX's delegated click handler once a note is loaded.
 document.addEventListener(
@@ -353,17 +488,22 @@ document.addEventListener(
 const loading = document.querySelector('.request-loading');
 const requestError = document.querySelector('.request-error');
 let requests = 0;
+let loadingTimer;
 document.body.addEventListener('htmx:beforeRequest', (event) => {
   const local =
     event.detail.elt.matches('[data-explain]') ||
     event.detail.elt.closest('.tutor-dialog');
   if (!local) {
     requests += 1;
-    loading.hidden = false;
+    // Only slow requests get the loading card; fast ones would just flash it.
+    clearTimeout(loadingTimer);
+    loadingTimer = setTimeout(() => (loading.hidden = requests === 0), 400);
   }
   requestError.hidden = true;
   event.detail.target.setAttribute('aria-busy', 'true');
   const form = event.detail.elt;
+  if (form.matches('[data-path-adjustment]'))
+    reopenTutor = Boolean(form.closest('dialog')?.open);
   if (form.matches('[data-tutor-chat]')) {
     const input = form.elements.message;
     const bubble = document.createElement('p');
@@ -382,7 +522,10 @@ document.body.addEventListener('htmx:afterRequest', (event) => {
     event.detail.elt.matches('[data-explain]') ||
     event.detail.elt.closest('.tutor-dialog');
   if (!local) requests = Math.max(0, requests - 1);
-  loading.hidden = requests === 0;
+  if (requests === 0) {
+    clearTimeout(loadingTimer);
+    loading.hidden = true;
+  }
   event.detail.target.removeAttribute('aria-busy');
   const form = event.detail.elt;
   if (form.matches('[data-tutor-chat]')) {

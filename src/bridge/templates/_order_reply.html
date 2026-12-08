@@ -1,4 +1,5 @@
 {% from "_ui.html" import icon %}
+{% from "_path_adjustments.html" import adjustments_group %}
 <div class="tutor-answer chat-bubble tutor-bubble {{ 'fallback-answer' if reply.source != 'model' }}">
   {% include "_source.html" %}
   <p class="tutor-text">{{ reply.reply }}</p>
@@ -9,12 +10,15 @@
   </p>
   {% endif %}
   {% if reply.proposal %}
+  <div data-order-proposal>
   <h3>Proposed order</h3>
   <ol class="order-preview">{% for name in reply.proposal_names %}<li>{{ name }}</li>{% endfor %}</ol>
   <form hx-post="/profiles/{{ profile.id }}/order" hx-target="#plan">
     {% for skill_id in reply.proposal %}<input type="hidden" name="order" value="{{ skill_id }}">{% endfor %}
     <div class="tutor-controls"><button type="submit">Apply this order{{ icon("i-arrow") }}</button><button type="button" class="secondary" data-keep-order>Keep current order</button></div>
   </form>
+  </div>
   {% endif %}
   <p class="helper" data-order-status role="status" hidden></p>
+  {{ adjustments_group(reply.adjustments, graph, profile.id, applied=applied_adjustment) }}
 </div>
